@@ -1,6 +1,6 @@
 package io.github.adiyaTakhell.url;
 
-import io.github.adiyaTakhell.security.UserPrincipal;
+import io.github.adiyaTakhell.security.AuthenticatedUserUtils;
 import io.github.adiyaTakhell.url.dto.ClickCountResponse;
 import io.github.adiyaTakhell.url.dto.CreateShortUrlRequest;
 import io.github.adiyaTakhell.url.dto.ShortUrlResponse;
@@ -11,7 +11,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,7 +35,7 @@ public class ShortUrlController {
     public ResponseEntity<ShortUrlResponse> createShortUrl(
             @Valid @RequestBody CreateShortUrlRequest request,
             Authentication authentication) {
-        User currentUser = resolveCurrentUser(authentication);
+        User currentUser = AuthenticatedUserUtils.resolveCurrentUser(authentication, userRepository);
         ShortUrlResponse response = currentUser != null
                 ? shortUrlService.createShortUrl(request, currentUser)
                 : shortUrlService.createShortUrl(request);
@@ -56,7 +55,7 @@ public class ShortUrlController {
     public ResponseEntity<ShortUrlResponse> getShortUrlDetails(
             @PathVariable String shortCode,
             Authentication authentication) {
-        User currentUser = resolveCurrentUser(authentication);
+        User currentUser = AuthenticatedUserUtils.resolveCurrentUser(authentication, userRepository);
         ShortUrlResponse response = shortUrlService.getShortUrlDetails(shortCode, currentUser);
         return ResponseEntity.ok(response);
     }
@@ -65,7 +64,7 @@ public class ShortUrlController {
     public ResponseEntity<ClickCountResponse> getClickCount(
             @PathVariable String shortCode,
             Authentication authentication) {
-        User currentUser = resolveCurrentUser(authentication);
+        User currentUser = AuthenticatedUserUtils.resolveCurrentUser(authentication, userRepository);
         long clicks = shortUrlService.getClickCount(shortCode, currentUser);
         return ResponseEntity.ok(new ClickCountResponse(shortCode, clicks));
     }
@@ -80,25 +79,5 @@ public class ShortUrlController {
     public ResponseEntity<Void> redirect(@PathVariable String shortCode) {
         String destinationUrl = shortUrlService.getOriginalUrl(shortCode);
         return ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, destinationUrl).build();
-    }
-
-    private User resolveCurrentUser(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return null;
-        }
-        Object principal = authentication.getPrincipal();
-        if ("anonymousUser".equals(principal)) {
-            return null;
-        }
-        if (principal instanceof UserPrincipal up) {
-            return up.toUser();
-        }
-        if (userRepository != null) {
-            String identifier = principal instanceof UserDetails ud ? ud.getUsername() : authentication.getName();
-            if (identifier != null && !identifier.isBlank() && !"anonymousUser".equalsIgnoreCase(identifier)) {
-                return userRepository.findByEmailIgnoreCase(identifier.trim()).orElse(null);
-            }
-        }
-        return null;
     }
 }
