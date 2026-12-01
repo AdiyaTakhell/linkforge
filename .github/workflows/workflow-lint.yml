@@ -1,0 +1,74 @@
+name: Workflow Lint & Security Audit
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: Lint Workflows & Enforce Pinning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VERSION="1.7.7"
+          ACTIONLINT_SHA256="023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "${RUNNER_TEMP}/actionlint.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/actionlint.tar.gz" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -color
+
+      - name: Verify full 40-char SHA pinning on all external actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          unpinned=0
+          while IFS= read -r line; do
+            ref="${line#*uses: }"
+            ref="${ref%% *}"
+            ref="${ref%\"}"
+            ref="${ref#\"}"
+            ref="${ref%\'}"
+            ref="${ref#\'}"
+            if [[ "$ref" == ./* || "$ref" == docker://* ]]; then
+              continue
+            fi
+            if [[ ! "$ref" =~ ^[^@]+@[0-9a-f]{40}$ ]]; then
+              echo "Unpinned action reference: $line"
+              unpinned=1
+            fi
+          done < <(grep -rnE '^\s*-?\s*uses:\s*' .github/workflows/ || true)
+          exit "$unpinned"
+
+      - name: Run zizmor workflow security audit
+        uses: zizmorcore/zizmor-action@53290badfa369cb0bf7ad16342cb62c2fa47ac7b # v0.8.0
+        with:
+          advanced-security: false
+          online-audits: false
+          inputs: |
+            .github/workflows/
