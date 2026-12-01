@@ -10,10 +10,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.PrePersist;
-import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.Hibernate;
 import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
@@ -28,7 +28,6 @@ import java.util.concurrent.atomic.AtomicLong;
                 columnNames = "short_code"
         )
 )
-@SequenceGenerator(name = "short_links_seq_gen", sequenceName = "short_links_seq", allocationSize = 1)
 public class ShortUrl implements Persistable<Long> {
 
     @Id
@@ -51,7 +50,7 @@ public class ShortUrl implements Persistable<Long> {
     private Instant createdAt;
 
     @Column(name = "click_count", nullable = false, columnDefinition = "BIGINT DEFAULT 0")
-    private Long clickCount = 0L;
+    private Long clickCount;
 
     @Transient
     private boolean isNew = true;
@@ -250,8 +249,9 @@ public class ShortUrl implements Persistable<Long> {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof ShortUrl other)) return false;
-        return shortCode != null && shortCode.equals(other.shortCode);
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
+        ShortUrl other = (ShortUrl) o;
+        return shortCode != null && shortCode.equals(other.getShortCode());
     }
 
     @Override

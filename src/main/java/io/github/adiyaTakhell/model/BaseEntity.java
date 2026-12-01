@@ -4,20 +4,19 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
-import jakarta.persistence.SequenceGenerator;
 
 import java.io.Serializable;
 
 /**
  * Simple JavaBean domain object with an id property.
- * Used as a base class for domain entities, following Spring PetClinic conventions.
+ * Subclasses define their own {@code entity_seq_gen} {@code @SequenceGenerator}
+ * so entities do not unintentionally share a database sequence.
  */
 @MappedSuperclass
-public class BaseEntity implements Serializable {
+public abstract class BaseEntity implements Serializable {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "users_seq_gen")
-    @SequenceGenerator(name = "users_seq_gen", sequenceName = "users_seq", allocationSize = 1)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "entity_seq_gen")
     protected Long id;
 
     public Long getId() {

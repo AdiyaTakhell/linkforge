@@ -24,6 +24,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     long countByRole(Role role);
 
+    @Query("SELECT u.role FROM User u WHERE u.id = :id")
+    Optional<Role> findRoleById(@Param("id") Long id);
+
     @Query(
             value = """
                     SELECT u.id AS id,
@@ -35,7 +38,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                            COUNT(*) OVER() AS totalElements
                     FROM users u
                     LEFT JOIN short_links s ON s.user_id = u.id
-                    WHERE LOWER(u.email) LIKE :pattern
+                    WHERE LOWER(u.email) LIKE :pattern ESCAPE '!'
                     GROUP BY u.id, u.email, u.role, u.created_at
                     """,
             nativeQuery = true
@@ -45,8 +48,24 @@ public interface UserRepository extends JpaRepository<User, Long> {
             Pageable pageable
     );
 
-    @Query(value = "SELECT COUNT(*) FROM users u WHERE LOWER(u.email) LIKE :pattern", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM users u WHERE LOWER(u.email) LIKE :pattern ESCAPE '!'", nativeQuery = true)
     long countAdminUsersByEmailPattern(@Param("pattern") String pattern);
 
+    @Query("""
+            SELECT COUNT(u) AS totalUsers,
+                   COALESCE(SUM(CASE WHEN u.role = io.github.adiyaTakhell.user.Role.CLIENT THEN 1L ELSE 0L END), 0L) AS clientUsers,
+                   COALESCE(SUM(CASE WHEN u.role = io.github.adiyaTakhell.user.Role.ADMIN THEN 1L ELSE 0L END), 0L) AS adminUsers
+            FROM User u
+            """)
+    AdminUserAggregateStats getAdminUserAggregateStats();
+
     List<User> findTop5ByOrderByCreatedAtDesc();
+
+    interface AdminUserAggregateStats {
+        long getTotalUsers();
+
+        long getClientUsers();
+
+        long getAdminUsers();
+    }
 }

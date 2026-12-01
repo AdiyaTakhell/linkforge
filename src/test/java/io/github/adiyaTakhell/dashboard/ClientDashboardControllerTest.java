@@ -110,4 +110,28 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userA))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("Client URL search escapes LIKE wildcards (% and _)")
+    void clientSearch_EscapesLikeWildcards() throws Exception {
+        String token = registerAndLoginClient("client.like@example.com", "Password123!");
+
+        performCreateShortUrl(token, "https://example.com/plain", "plain1", null)
+                .andExpect(status().isCreated());
+        performCreateShortUrl(token, "https://example.com/with_underscore", "under_1", null)
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/v1/client/urls")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("search", "_"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.content[0].shortCode", is("under_1")));
+
+        mockMvc.perform(get("/api/v1/client/urls")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(0)));
+    }
 }

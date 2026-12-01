@@ -173,4 +173,33 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.hasNext", is(false)))
                 .andExpect(jsonPath("$.hasPrevious", is(true)));
     }
+
+    @Test
+    @DisplayName("Admin URL and user search escape LIKE wildcards (% and _)")
+    void adminSearch_EscapesLikeWildcards() throws Exception {
+        String adminToken = registerAndLoginAdmin("admin.like@example.com", "Password123!");
+        registerAndLoginClient("user_underscore@example.com", "Password123!");
+        registerAndLoginClient("userplain@example.com", "Password123!");
+
+        performCreateShortUrl(adminToken, "https://example.com/100%25-off", "pct-link", null)
+                .andExpect(status().isCreated());
+        performCreateShortUrl(adminToken, "https://example.com/regular", "reg_link", null)
+                .andExpect(status().isCreated());
+
+        // Searching for '_' must match only entries literally containing '_'
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .param("search", "_"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.content[0].email", is("user_underscore@example.com")));
+
+        // Searching for '%' must not act as a wildcard matching all URLs
+        mockMvc.perform(get("/api/v1/admin/urls")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .param("search", "%"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.content[0].shortCode", is("pct-link")));
+    }
 }

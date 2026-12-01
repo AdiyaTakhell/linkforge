@@ -44,6 +44,16 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     @Query("SELECT COALESCE(SUM(s.clickCount), 0) FROM ShortUrl s WHERE s.user = :user")
     long sumClickCountByUser(@Param("user") User user);
 
+    @Query("""
+            SELECT COUNT(s) AS totalLinks,
+                   COALESCE(SUM(s.clickCount), 0L) AS totalClicks,
+                   COALESCE(SUM(CASE WHEN s.expiresAt IS NULL OR s.expiresAt > :now THEN 1L ELSE 0L END), 0L) AS activeLinks,
+                   COALESCE(SUM(CASE WHEN s.expiresAt IS NOT NULL AND s.expiresAt <= :now THEN 1L ELSE 0L END), 0L) AS expiredLinks
+            FROM ShortUrl s
+            WHERE s.user = :user
+            """)
+    ClientLinkAggregateStats getClientAggregateStats(@Param("user") User user, @Param("now") Instant now);
+
     List<ShortUrl> findTop5ByUserOrderByClickCountDesc(User user);
 
     List<ShortUrl> findTop5ByUserOrderByCreatedAtDesc(User user);
@@ -52,10 +62,21 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
 
     Page<ShortUrl> findByUser(User user, Pageable pageable);
 
-    @Query("SELECT s FROM ShortUrl s WHERE s.user = :user AND (LOWER(s.originalUrl) LIKE :pattern OR LOWER(s.shortCode) LIKE :pattern)")
+    @Query("SELECT s FROM ShortUrl s WHERE s.user = :user AND (LOWER(s.originalUrl) LIKE :pattern ESCAPE '!' OR LOWER(s.shortCode) LIKE :pattern ESCAPE '!')")
     Page<ShortUrl> searchByUser(@Param("user") User user, @Param("pattern") String pattern, Pageable pageable);
 
     // Admin Dashboard Queries
+    @Query("""
+            SELECT COUNT(s) AS totalLinks,
+                   COALESCE(SUM(CASE WHEN s.user IS NOT NULL THEN 1L ELSE 0L END), 0L) AS userLinks,
+                   COALESCE(SUM(CASE WHEN s.user IS NULL THEN 1L ELSE 0L END), 0L) AS anonymousLinks,
+                   COALESCE(SUM(s.clickCount), 0L) AS totalClicks,
+                   COALESCE(SUM(CASE WHEN s.expiresAt IS NULL OR s.expiresAt > :now THEN 1L ELSE 0L END), 0L) AS activeLinks,
+                   COALESCE(SUM(CASE WHEN s.expiresAt IS NOT NULL AND s.expiresAt <= :now THEN 1L ELSE 0L END), 0L) AS expiredLinks
+            FROM ShortUrl s
+            """)
+    AdminLinkAggregateStats getAdminAggregateStats(@Param("now") Instant now);
+
     @Query("SELECT COALESCE(SUM(s.clickCount), 0) FROM ShortUrl s")
     long sumTotalClicks();
 
@@ -76,11 +97,11 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     Page<ShortUrl> findByUserId(Long userId, Pageable pageable);
 
     @EntityGraph(attributePaths = {"user"})
-    @Query("SELECT s FROM ShortUrl s WHERE s.user.id = :userId AND (LOWER(s.originalUrl) LIKE :pattern OR LOWER(s.shortCode) LIKE :pattern)")
+    @Query("SELECT s FROM ShortUrl s WHERE s.user.id = :userId AND (LOWER(s.originalUrl) LIKE :pattern ESCAPE '!' OR LOWER(s.shortCode) LIKE :pattern ESCAPE '!')")
     Page<ShortUrl> searchByUserId(@Param("userId") Long userId, @Param("pattern") String pattern, Pageable pageable);
 
     @EntityGraph(attributePaths = {"user"})
-    @Query("SELECT s FROM ShortUrl s WHERE LOWER(s.originalUrl) LIKE :pattern OR LOWER(s.shortCode) LIKE :pattern")
+    @Query("SELECT s FROM ShortUrl s WHERE LOWER(s.originalUrl) LIKE :pattern ESCAPE '!' OR LOWER(s.shortCode) LIKE :pattern ESCAPE '!'")
     Page<ShortUrl> searchAll(@Param("pattern") String pattern, Pageable pageable);
 
     @Override
@@ -93,7 +114,40 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     @Query("SELECT COALESCE(SUM(s.clickCount), 0) FROM ShortUrl s WHERE s.user.id = :userId")
     long sumClickCountByUserId(@Param("userId") Long userId);
 
+    @Query("SELECT COUNT(s) AS totalLinks, COALESCE(SUM(s.clickCount), 0L) AS totalClicks FROM ShortUrl s WHERE s.user.id = :userId")
+    UserLinkAggregateStats getUserLinkAggregateStats(@Param("userId") Long userId);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE ShortUrl s SET s.user = null WHERE s.user.id = :userId")
     int detachUserLinks(@Param("userId") Long userId);
+
+    interface ClientLinkAggregateStats {
+        long getTotalLinks();
+
+        long getTotalClicks();
+
+        long getActiveLinks();
+
+        long getExpiredLinks();
+    }
+
+    interface AdminLinkAggregateStats {
+        long getTotalLinks();
+
+        long getUserLinks();
+
+        long getAnonymousLinks();
+
+        long getTotalClicks();
+
+        long getActiveLinks();
+
+        long getExpiredLinks();
+    }
+
+    interface UserLinkAggregateStats {
+        long getTotalLinks();
+
+        long getTotalClicks();
+    }
 }

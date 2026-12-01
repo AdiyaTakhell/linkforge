@@ -34,6 +34,7 @@ import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 @Service
@@ -69,10 +70,11 @@ public class DashboardService {
         Objects.requireNonNull(currentUser, "currentUser must not be null");
         Instant now = Instant.now(clock);
 
-        long totalLinks = shortUrlRepository.countByUser(currentUser);
-        long totalClicks = shortUrlRepository.sumClickCountByUser(currentUser);
-        long activeLinks = shortUrlRepository.countActiveByUser(currentUser, now);
-        long expiredLinks = shortUrlRepository.countExpiredByUser(currentUser, now);
+        ShortUrlRepository.ClientLinkAggregateStats stats = shortUrlRepository.getClientAggregateStats(currentUser, now);
+        long totalLinks = stats != null ? stats.getTotalLinks() : 0L;
+        long totalClicks = stats != null ? stats.getTotalClicks() : 0L;
+        long activeLinks = stats != null ? stats.getActiveLinks() : 0L;
+        long expiredLinks = stats != null ? stats.getExpiredLinks() : 0L;
 
         List<ShortUrlResponse> topLinks = shortUrlRepository.findTop5ByUserOrderByClickCountDesc(currentUser)
                 .stream()
@@ -97,10 +99,10 @@ public class DashboardService {
     public PagedResponse<ShortUrlResponse> getClientUrls(User currentUser, String search, Pageable pageable) {
         Objects.requireNonNull(currentUser, "currentUser must not be null");
         Page<ShortUrl> page;
-        if (search == null || search.trim().isBlank()) {
+        String pattern = toLikePatternOrNull(search);
+        if (pattern == null) {
             page = shortUrlRepository.findByUser(currentUser, pageable);
         } else {
-            String pattern = "%" + search.trim().toLowerCase() + "%";
             page = shortUrlRepository.searchByUser(currentUser, pattern, pageable);
         }
         return PagedResponse.from(page.map(ShortUrlResponse::from));
@@ -129,17 +131,18 @@ public class DashboardService {
     public AdminDashboardStatsResponse getAdminStats() {
         Instant now = Instant.now(clock);
 
-        long totalUsers = userRepository.count();
-        long clientUsers = userRepository.countByRole(Role.CLIENT);
-        long adminUsers = userRepository.countByRole(Role.ADMIN);
+        UserRepository.AdminUserAggregateStats userStats = userRepository.getAdminUserAggregateStats();
+        long totalUsers = userStats != null ? userStats.getTotalUsers() : 0L;
+        long clientUsers = userStats != null ? userStats.getClientUsers() : 0L;
+        long adminUsers = userStats != null ? userStats.getAdminUsers() : 0L;
 
-        long totalLinks = shortUrlRepository.count();
-        long userLinks = shortUrlRepository.countByUserIsNotNull();
-        long anonymousLinks = shortUrlRepository.countByUserIsNull();
-
-        long totalClicks = shortUrlRepository.sumTotalClicks();
-        long activeLinks = shortUrlRepository.countActiveUrls(now);
-        long expiredLinks = shortUrlRepository.countExpiredUrls(now);
+        ShortUrlRepository.AdminLinkAggregateStats linkStats = shortUrlRepository.getAdminAggregateStats(now);
+        long totalLinks = linkStats != null ? linkStats.getTotalLinks() : 0L;
+        long userLinks = linkStats != null ? linkStats.getUserLinks() : 0L;
+        long anonymousLinks = linkStats != null ? linkStats.getAnonymousLinks() : 0L;
+        long totalClicks = linkStats != null ? linkStats.getTotalClicks() : 0L;
+        long activeLinks = linkStats != null ? linkStats.getActiveLinks() : 0L;
+        long expiredLinks = linkStats != null ? linkStats.getExpiredLinks() : 0L;
 
         List<AdminShortUrlResponse> topLinks = shortUrlRepository.findTop10ByOrderByClickCountDesc()
                 .stream()
@@ -175,15 +178,14 @@ public class DashboardService {
 
     public PagedResponse<AdminShortUrlResponse> getAdminUrls(Long userId, String search, Pageable pageable) {
         Instant now = Instant.now(clock);
-        boolean hasSearch = (search != null && !search.trim().isBlank());
-        String pattern = hasSearch ? "%" + search.trim().toLowerCase() + "%" : null;
+        String pattern = toLikePatternOrNull(search);
 
         Page<ShortUrl> page;
-        if (userId != null && hasSearch) {
+        if (userId != null && pattern != null) {
             page = shortUrlRepository.searchByUserId(userId, pattern, pageable);
         } else if (userId != null) {
             page = shortUrlRepository.findByUserId(userId, pageable);
-        } else if (hasSearch) {
+        } else if (pattern != null) {
             page = shortUrlRepository.searchAll(pattern, pageable);
         } else {
             page = shortUrlRepository.findAll(pageable);
@@ -202,9 +204,8 @@ public class DashboardService {
     }
 
     public PagedResponse<UserSummaryResponse> getAdminUsers(String search, Pageable pageable) {
-        String pattern = search != null && !search.trim().isBlank()
-                ? "%" + search.trim().toLowerCase() + "%"
-                : "%";
+        String escaped = toLikePatternOrNull(search);
+        String pattern = escaped != null ? escaped : "%";
         List<UserSummaryProjection> users = userRepository.searchAdminUserSummaries(pattern, pageable);
         long totalElements = users.isEmpty()
                 ? (pageable.isPaged() && pageable.getPageNumber() > 0
@@ -270,9 +271,25 @@ public class DashboardService {
     }
 
     private UserSummaryResponse toUserSummary(User user) {
-        long links = shortUrlRepository.countByUserId(user.getId());
-        long clicks = shortUrlRepository.sumClickCountByUserId(user.getId());
+        ShortUrlRepository.UserLinkAggregateStats stats = shortUrlRepository.getUserLinkAggregateStats(user.getId());
+        long links = stats != null ? stats.getTotalLinks() : 0L;
+        long clicks = stats != null ? stats.getTotalClicks() : 0L;
         return UserSummaryResponse.from(user, links, clicks);
+    }
+
+    static String toLikePatternOrNull(String search) {
+        if (search == null) {
+            return null;
+        }
+        String trimmed = search.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        String escaped = trimmed.toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + escaped + "%";
     }
 
     private static Instant toInstant(Object value) {

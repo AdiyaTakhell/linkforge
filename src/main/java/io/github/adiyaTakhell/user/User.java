@@ -6,9 +6,13 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.Hibernate;
+
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 
 @Entity
@@ -19,6 +23,7 @@ import java.util.Objects;
                 columnNames = "email"
         )
 )
+@SequenceGenerator(name = "entity_seq_gen", sequenceName = "users_seq", allocationSize = 1)
 public class User extends BaseEntity {
 
     @Column(name = "email", nullable = false, unique = true)
@@ -97,13 +102,15 @@ public class User extends BaseEntity {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof User other)) return false;
-        return email != null && email.equalsIgnoreCase(other.email);
+        if (o == null || Hibernate.getClass(this) != Hibernate.getClass(o)) return false;
+        User other = (User) o;
+        String otherEmail = other.getEmail();
+        return email != null && email.equalsIgnoreCase(otherEmail);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hashCode(email == null ? null : email.toLowerCase());
+        return Objects.hashCode(email == null ? null : email.toLowerCase(Locale.ROOT));
     }
 
     @Override
