@@ -9,7 +9,7 @@ import java.time.Clock;
 @SpringBootApplication
 public class LinkforgeApplication {
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         SpringApplication.run(LinkforgeApplication.class, args);
     }
 
