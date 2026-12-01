@@ -124,7 +124,7 @@ public class RedisTokenBucketRateLimiter implements RateLimiter {
                     String.valueOf(bucketTtlSeconds)
             );
 
-            if (result.size() < 3) {
+            if (result == null || result.size() < 3) {
                 logger.warn("Unexpected null/short response from Redis rate limit script for '{}'; failing open", normalizedKey);
                 return RateLimitResult.permit(capacity);
             }

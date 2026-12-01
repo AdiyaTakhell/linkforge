@@ -34,10 +34,15 @@ public class CustomAccessDeniedHandler implements AccessDeniedHandler {
     public void handle(HttpServletRequest request,
                        HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException, ServletException {
-        logger.warn("Access denied at {}: {}", request.getRequestURI(), accessDeniedException.getMessage());
-        String message = accessDeniedException != null && accessDeniedException.getMessage() != null
-                ? accessDeniedException.getMessage()
-                : "Access is denied";
-        SecurityResponseUtils.writeErrorResponse(request, response, jsonMapper, HttpStatus.FORBIDDEN, message);
+        logger.warn("Access denied at {}: {}",
+                request.getRequestURI(),
+                accessDeniedException != null ? accessDeniedException.getMessage() : "no details");
+        SecurityResponseUtils.writeErrorResponse(
+                request,
+                response,
+                jsonMapper,
+                HttpStatus.FORBIDDEN,
+                "Access is denied"
+        );
     }
 }

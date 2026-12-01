@@ -7,6 +7,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SecurityException;
 import jakarta.annotation.PostConstruct;
@@ -23,11 +24,13 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class JwtTokenProvider {
 
     private static final Logger logger = LoggerFactory.getLogger(JwtTokenProvider.class);
+    private static final int MIN_HMAC_KEY_BYTES = 32;
 
     @Value("${jwt.secret}")
     private String jwtSecret;
@@ -37,19 +40,36 @@ public class JwtTokenProvider {
 
     private SecretKey secretKey;
 
+    public JwtTokenProvider() {
+    }
+
+    JwtTokenProvider(String jwtSecret, long jwtExpirationMs) {
+        this.jwtSecret = jwtSecret;
+        this.jwtExpirationMs = jwtExpirationMs;
+        init();
+    }
+
     @PostConstruct
     public void init() {
         if (!StringUtils.hasText(jwtSecret)) {
             throw new IllegalStateException("jwt.secret (JWT_SECRET) must be configured and non-blank");
         }
+        String trimmedSecret = jwtSecret.trim();
         byte[] keyBytes;
         try {
-            keyBytes = Decoders.BASE64.decode(jwtSecret);
-            if (keyBytes.length < 32) {
-                keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
+            keyBytes = Decoders.BASE64.decode(trimmedSecret);
+            if (keyBytes.length < MIN_HMAC_KEY_BYTES) {
+                throw new IllegalStateException(
+                        "Base64-decoded jwt.secret must be at least " + MIN_HMAC_KEY_BYTES
+                                + " bytes (256 bits), got " + keyBytes.length + " bytes");
             }
-        } catch (Exception e) {
+        } catch (DecodingException e) {
             keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
+            if (keyBytes.length < MIN_HMAC_KEY_BYTES) {
+                throw new IllegalStateException(
+                        "jwt.secret must be at least " + MIN_HMAC_KEY_BYTES
+                                + " bytes (256 bits) for HS256, got " + keyBytes.length + " bytes");
+            }
         }
         this.secretKey = Keys.hmacShaKeyFor(keyBytes);
     }
@@ -94,15 +114,24 @@ public class JwtTokenProvider {
     }
 
     public boolean validateToken(String token) {
+        return parseClaimsIfValid(token).isPresent();
+    }
+
+    /**
+     * Parses and cryptographically verifies a JWT in a single pass, returning its claims if valid
+     * or {@link Optional#empty()} if missing, expired, malformed, or failing signature verification.
+     */
+    public Optional<Claims> parseClaimsIfValid(String token) {
         if (!StringUtils.hasText(token)) {
-            return false;
+            return Optional.empty();
         }
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(secretKey)
                     .build()
-                    .parseSignedClaims(token);
-            return true;
+                    .parseSignedClaims(token)
+                    .getPayload();
+            return Optional.of(claims);
         } catch (SecurityException | MalformedJwtException e) {
             logger.warn("Invalid JWT signature or malformed token: {}", e.getMessage());
         } catch (ExpiredJwtException e) {
@@ -112,7 +141,7 @@ public class JwtTokenProvider {
         } catch (IllegalArgumentException e) {
             logger.warn("JWT claims string is empty or invalid: {}", e.getMessage());
         }
-        return false;
+        return Optional.empty();
     }
 
     public Claims extractAllClaims(String token) {

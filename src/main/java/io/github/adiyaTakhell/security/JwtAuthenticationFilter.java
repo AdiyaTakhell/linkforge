@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.Optional;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -56,8 +57,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         try {
             String jwt = extractJwtFromRequest(request);
-            if (StringUtils.hasText(jwt) && jwtTokenProvider.validateToken(jwt)) {
-                Claims claims = jwtTokenProvider.extractAllClaims(jwt);
+            Optional<Claims> parsedClaims = StringUtils.hasText(jwt)
+                    ? jwtTokenProvider.parseClaimsIfValid(jwt)
+                    : Optional.empty();
+            if (parsedClaims.isPresent()) {
+                Claims claims = parsedClaims.get();
 
                 String email = claims.getSubject();
                 if (!StringUtils.hasText(email)) {

@@ -58,4 +58,43 @@ class ClientIpResolverTest {
         blankRemote.setRemoteAddr("");
         assertThat(resolver.resolveClientIp(blankRemote)).isEqualTo("unknown");
     }
+
+    @Test
+    @DisplayName("Selects rightmost non-proxy hop to defeat leftmost X-Forwarded-For spoofing")
+    void resolveClientIp_TrustedProxy_IgnoresSpoofedLeftmostHop() {
+        ClientIpResolver resolver = new ClientIpResolver(true);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("10.0.0.1");
+        request.addHeader("X-Forwarded-For", "1.2.3.4, 203.0.113.55, 10.0.0.2");
+
+        assertThat(resolver.resolveClientIp(request)).isEqualTo("203.0.113.55");
+    }
+
+    @Test
+    @DisplayName("Ignores proxy headers when immediate remoteAddr is not a trusted proxy")
+    void resolveClientIp_DirectPublicClientWithSpoofedHeader_UsesRemoteAddr() {
+        ClientIpResolver resolver = new ClientIpResolver(true);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("198.51.100.77");
+        request.addHeader("X-Forwarded-For", "1.2.3.4");
+        request.addHeader("X-Real-IP", "5.6.7.8");
+
+        assertThat(resolver.resolveClientIp(request)).isEqualTo("198.51.100.77");
+    }
+
+    @Test
+    @DisplayName("Rejects malformed/non-IP X-Forwarded-For values and strips optional port")
+    void resolveClientIp_RejectsMalformedHeadersAndStripsPort() {
+        ClientIpResolver resolver = new ClientIpResolver(true);
+
+        MockHttpServletRequest withPort = new MockHttpServletRequest();
+        withPort.setRemoteAddr("127.0.0.1");
+        withPort.addHeader("X-Forwarded-For", "203.0.113.9:54321");
+        assertThat(resolver.resolveClientIp(withPort)).isEqualTo("203.0.113.9");
+
+        MockHttpServletRequest malformed = new MockHttpServletRequest();
+        malformed.setRemoteAddr("127.0.0.1");
+        malformed.addHeader("X-Forwarded-For", "evil-host\r\ninjection");
+        assertThat(resolver.resolveClientIp(malformed)).isEqualTo("127.0.0.1");
+    }
 }

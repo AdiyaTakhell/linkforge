@@ -34,10 +34,15 @@ public class JwtAuthenticationEntryPoint implements AuthenticationEntryPoint {
     public void commence(HttpServletRequest request,
                          HttpServletResponse response,
                          AuthenticationException authException) throws IOException, ServletException {
-        logger.warn("Unauthorized request at {}: {}", request.getRequestURI(), authException.getMessage());
-        String message = authException != null && authException.getMessage() != null
-                ? authException.getMessage()
-                : "Full authentication is required to access this resource";
-        SecurityResponseUtils.writeErrorResponse(request, response, jsonMapper, HttpStatus.UNAUTHORIZED, message);
+        logger.warn("Unauthorized request at {}: {}",
+                request.getRequestURI(),
+                authException != null ? authException.getMessage() : "no authentication details");
+        SecurityResponseUtils.writeErrorResponse(
+                request,
+                response,
+                jsonMapper,
+                HttpStatus.UNAUTHORIZED,
+                "Full authentication is required to access this resource"
+        );
     }
 }
