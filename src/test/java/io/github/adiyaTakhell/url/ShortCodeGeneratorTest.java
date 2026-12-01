@@ -54,4 +54,14 @@ class ShortCodeGeneratorTest {
 
         assertThat(codes).hasSize(100);
     }
+
+    @Test
+    @DisplayName("Base62ShortCodeGenerator generates exact lengths including >10 chars without bias")
+    void base62Generator_GeneratesExactLengths() {
+        ShortCodeGenerator base62Gen = new Base62ShortCodeGenerator();
+
+        assertThat(base62Gen.generate()).hasSize(7).matches("^[a-zA-Z0-9]{7}$");
+        assertThat(base62Gen.generate(16)).hasSize(16).matches("^[a-zA-Z0-9]{16}$");
+        assertThatThrownBy(() -> base62Gen.generate(0)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -12,7 +12,7 @@ public record CreateShortUrlRequest(
         @NotBlank(message = "Original URL must not be blank")
         @Size(max = 2048, message = "Original URL cannot exceed 2048 characters")
         @URL(message = "Original URL must be a valid URL")
-        @Pattern(regexp = "^https?://.*", message = "Original URL must use http or https protocol")
+        @Pattern(regexp = "^(?i)https?://.*", message = "Original URL must use http or https protocol")
         String originalUrl,
 
         @Size(max = 16, message = "Custom short code cannot exceed 16 characters")

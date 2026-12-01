@@ -56,4 +56,12 @@ class Base62Test {
         assertThatThrownBy(() -> Base62.decode("invalid!chars"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("Should throw IllegalArgumentException when decoding overflows signed 64-bit long")
+    void decodeOverflow_ThrowsException() {
+        assertThatThrownBy(() -> Base62.decode("ZZZZZZZZZZZ"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("overflows");
+    }
 }

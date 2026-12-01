@@ -561,4 +561,65 @@ class AtomicClickCounterTest {
         verify(shortUrlRepository, never()).findByShortCode("known");
         verify(shortUrlRepository, never()).incrementClickCount(anyString());
     }
+
+    @Test
+    @DisplayName("Concurrent in-memory fallback increments with concurrent flushes reconcile exact total to Redis without double-counting")
+    @SuppressWarnings("unchecked")
+    void concurrentInMemoryIncrementsAndFlush_KeepReconcileConsistent() throws Exception {
+        AtomicClickCounter concurrentCounter = new AtomicClickCounter(shortUrlRepository, redisService, jdbcTemplate);
+        ShortUrl url = new ShortUrl(1L, "conc-reconcile", "https://example.com", null, null, 0L);
+        when(shortUrlRepository.findByShortCode("conc-reconcile")).thenReturn(Optional.of(url));
+
+        AtomicLong redisLive = new AtomicLong(0L);
+        AtomicLong dbTotal = new AtomicLong(0L);
+        when(redisService.hasKey("counter:clicks:conc-reconcile")).thenThrow(new RuntimeException("Redis outage"));
+        when(redisService.popFromSet("counter:clicks:dirty", 100)).thenReturn(Collections.emptyList());
+        when(redisService.incrementByIfPresent(eq("counter:clicks:conc-reconcile"), anyLong()))
+                .thenAnswer(invocation -> {
+                    long delta = invocation.getArgument(1);
+                    return redisLive.addAndGet(delta);
+                });
+        when(jdbcTemplate.batchUpdate(eq(BATCH_UPDATE_SQL), any(Collection.class), anyInt(), any(ParameterizedPreparedStatementSetter.class)))
+                .thenAnswer(invocation -> {
+                    Collection<Map.Entry<String, Long>> entries = invocation.getArgument(1);
+                    for (Map.Entry<String, Long> entry : entries) {
+                        dbTotal.addAndGet(entry.getValue());
+                    }
+                    return new int[][]{{1}};
+                });
+
+        int writers = 8;
+        int incrementsPerWriter = 25;
+        ExecutorService executor = Executors.newFixedThreadPool(writers + 1);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>();
+
+        for (int w = 0; w < writers; w++) {
+            futures.add(executor.submit(() -> {
+                startLatch.await();
+                for (int i = 0; i < incrementsPerWriter; i++) {
+                    concurrentCounter.incrementAndGet("conc-reconcile");
+                }
+                return null;
+            }));
+        }
+        futures.add(executor.submit(() -> {
+            startLatch.await();
+            for (int i = 0; i < 15; i++) {
+                concurrentCounter.flushClickCounts();
+            }
+            return null;
+        }));
+
+        startLatch.countDown();
+        for (Future<?> f : futures) {
+            f.get(5, TimeUnit.SECONDS);
+        }
+        executor.shutdown();
+
+        concurrentCounter.flushClickCounts();
+        long expected = (long) writers * incrementsPerWriter;
+        assertThat(dbTotal.get()).isEqualTo(expected);
+        assertThat(redisLive.get()).isEqualTo(expected);
+    }
 }

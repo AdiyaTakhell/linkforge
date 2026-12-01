@@ -50,7 +50,11 @@ public final class Base62 {
             if (charIndex == -1) {
                 throw new IllegalArgumentException("Invalid Base62 character: " + str.charAt(i));
             }
-            result = result * BASE + charIndex;
+            try {
+                result = Math.addExact(Math.multiplyExact(result, BASE), charIndex);
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException("Base62 value overflows signed 64-bit integer: " + str, ex);
+            }
         }
         return result;
     }

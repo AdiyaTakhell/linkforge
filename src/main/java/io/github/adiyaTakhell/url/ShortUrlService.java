@@ -32,7 +32,11 @@ public class ShortUrlService {
 
     private static final Logger logger = LoggerFactory.getLogger(ShortUrlService.class);
     private static final String REDIS_URL_TARGET_PREFIX = "url:target:";
+    private static final String REDIS_URL_NEGATIVE_PREFIX = "url:negative:";
+    private static final String NEGATIVE_NOT_FOUND = "NOT_FOUND";
+    private static final String NEGATIVE_EXPIRED = "EXPIRED";
     private static final Duration DEFAULT_CACHE_TTL = Duration.ofHours(24);
+    private static final Duration DEFAULT_NEGATIVE_CACHE_TTL = Duration.ofSeconds(60);
 
     private final ShortUrlRepository shortUrlRepository;
     private final Clock clock;
@@ -43,6 +47,7 @@ public class ShortUrlService {
     private final TransactionTemplate readOnlyTransactionTemplate;
     private final TransactionTemplate writeTransactionTemplate;
     private final Duration defaultCacheTtl;
+    private final Duration negativeCacheTtl;
     private final LinkforgeMetrics linkforgeMetrics;
 
     @Autowired
@@ -55,6 +60,7 @@ public class ShortUrlService {
             @Autowired(required = false) RedisService redisService,
             @Autowired(required = false) PlatformTransactionManager transactionManager,
             @Value("${app.url.cache-ttl-ms:86400000}") long defaultCacheTtlMs,
+            @Value("${app.url.negative-cache-ttl-ms:60000}") long negativeCacheTtlMs,
             @Autowired(required = false) LinkforgeMetrics linkforgeMetrics
     ) {
         this.shortUrlRepository = shortUrlRepository;
@@ -64,6 +70,7 @@ public class ShortUrlService {
         this.clickCounter = clickCounter != null ? clickCounter : new AtomicClickCounter(shortUrlRepository, redisService);
         this.redisService = redisService;
         this.defaultCacheTtl = defaultCacheTtlMs > 0 ? Duration.ofMillis(defaultCacheTtlMs) : DEFAULT_CACHE_TTL;
+        this.negativeCacheTtl = negativeCacheTtlMs > 0 ? Duration.ofMillis(negativeCacheTtlMs) : Duration.ZERO;
         this.linkforgeMetrics = linkforgeMetrics;
         if (transactionManager != null) {
             TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
@@ -74,6 +81,21 @@ public class ShortUrlService {
             this.readOnlyTransactionTemplate = null;
             this.writeTransactionTemplate = null;
         }
+    }
+
+    public ShortUrlService(
+            ShortUrlRepository shortUrlRepository,
+            Clock clock,
+            ShortCodeGenerator shortCodeGenerator,
+            ExpirationPolicy expirationPolicy,
+            AtomicClickCounter clickCounter,
+            RedisService redisService,
+            PlatformTransactionManager transactionManager,
+            long defaultCacheTtlMs,
+            LinkforgeMetrics linkforgeMetrics
+    ) {
+        this(shortUrlRepository, clock, shortCodeGenerator, expirationPolicy, clickCounter, redisService,
+                transactionManager, defaultCacheTtlMs, DEFAULT_NEGATIVE_CACHE_TTL.toMillis(), linkforgeMetrics);
     }
 
     public ShortUrlService(
@@ -146,9 +168,12 @@ public class ShortUrlService {
                 shortCode = customCode;
             } else {
                 shortCode = shortCodeGenerator.generate();
-                while (shortUrlRepository.existsByShortCode(shortCode)) {
-                    logger.warn("Generated short code '{}' collided, regenerating", shortCode);
-                    shortCode = shortCodeGenerator.generate();
+                if (shortUrlRepository.existsByShortCode(shortCode)) {
+                    logger.warn("Generated short code '{}' collided on attempt {}, regenerating", shortCode, attempt);
+                    if (attempt == maxAttempts) {
+                        throw new ShortCodeConflictException("Unable to allocate unique short code after " + maxAttempts + " attempts");
+                    }
+                    continue;
                 }
             }
 
@@ -184,6 +209,7 @@ public class ShortUrlService {
         }
 
         // Pre-warm Redis cache with URL and expiration TTL outside DB transaction
+        evictNegativeCache(saved.getShortCode());
         cacheUrl(saved);
 
         if (linkforgeMetrics != null) {
@@ -198,7 +224,7 @@ public class ShortUrlService {
     public String getOriginalUrl(String shortCode) {
         logger.debug("Resolving original URL for short code: {}", shortCode);
 
-        // 1. Check Redis cache first (no DB transaction held)
+        // 1. Check Redis positive & negative caches first (no DB transaction held)
         String cacheKey = REDIS_URL_TARGET_PREFIX + shortCode;
         if (redisService != null) {
             try {
@@ -210,6 +236,26 @@ public class ShortUrlService {
                     }
                     return cachedTarget.get();
                 }
+                if (!negativeCacheTtl.isZero()) {
+                    Optional<String> negativeState = redisService.get(REDIS_URL_NEGATIVE_PREFIX + shortCode);
+                    if (negativeState.isPresent()) {
+                        String state = negativeState.get();
+                        if (NEGATIVE_EXPIRED.equals(state)) {
+                            if (linkforgeMetrics != null) {
+                                linkforgeMetrics.recordUrlRedirect("expired");
+                            }
+                            throw new UrlExpiredException("Short URL '" + shortCode + "' has expired");
+                        }
+                        if (NEGATIVE_NOT_FOUND.equals(state)) {
+                            if (linkforgeMetrics != null) {
+                                linkforgeMetrics.recordUrlRedirect("not_found");
+                            }
+                            throw new ResourceNotFoundException("Short URL not found for code: " + shortCode);
+                        }
+                    }
+                }
+            } catch (UrlExpiredException | ResourceNotFoundException ex) {
+                throw ex;
             } catch (Exception e) {
                 logger.warn("Redis cache read failed for short code '{}': {}", shortCode, e.getMessage());
             }
@@ -220,6 +266,7 @@ public class ShortUrlService {
         try {
             shortUrl = executeReadOnly(() -> findByCode(shortCode));
         } catch (ResourceNotFoundException ex) {
+            cacheNegativeState(shortCode, NEGATIVE_NOT_FOUND);
             if (linkforgeMetrics != null) {
                 linkforgeMetrics.recordUrlRedirect("not_found");
             }
@@ -228,6 +275,7 @@ public class ShortUrlService {
 
         if (shortUrl.isExpired(Instant.now(clock))) {
             logger.warn("Short URL '{}' expired at {}", shortCode, shortUrl.getExpiresAt());
+            cacheNegativeState(shortCode, NEGATIVE_EXPIRED);
             if (linkforgeMetrics != null) {
                 linkforgeMetrics.recordUrlRedirect("expired");
             }
@@ -244,12 +292,6 @@ public class ShortUrlService {
         }
 
         return shortUrl.getOriginalUrl();
-    }
-
-    @Transactional(readOnly = true)
-    public ShortUrlResponse getShortUrlDetails(String shortCode) {
-        logger.debug("Fetching details for short code: {}", shortCode);
-        return toResponse(findByCode(shortCode));
     }
 
     @Transactional(readOnly = true)
@@ -291,11 +333,34 @@ public class ShortUrlService {
         if (redisService != null) {
             try {
                 redisService.delete(REDIS_URL_TARGET_PREFIX + shortCode);
+                redisService.delete(REDIS_URL_NEGATIVE_PREFIX + shortCode);
             } catch (Exception e) {
                 logger.warn("Redis evict cache failed for '{}': {}", shortCode, e.getMessage());
             }
         }
         clickCounter.evict(shortCode);
+    }
+
+    private void cacheNegativeState(String shortCode, String state) {
+        if (redisService == null || negativeCacheTtl.isZero() || negativeCacheTtl.toMillis() <= 0) {
+            return;
+        }
+        try {
+            redisService.set(REDIS_URL_NEGATIVE_PREFIX + shortCode, state, negativeCacheTtl);
+        } catch (Exception e) {
+            logger.warn("Failed to negative-cache '{}' in Redis: {}", shortCode, e.getMessage());
+        }
+    }
+
+    private void evictNegativeCache(String shortCode) {
+        if (redisService == null) {
+            return;
+        }
+        try {
+            redisService.delete(REDIS_URL_NEGATIVE_PREFIX + shortCode);
+        } catch (Exception e) {
+            logger.warn("Failed to evict negative cache for '{}': {}", shortCode, e.getMessage());
+        }
     }
 
     private void cacheUrl(ShortUrl shortUrl) {
@@ -307,7 +372,7 @@ public class ShortUrlService {
             Instant expiresAt = shortUrl.getExpiresAt();
             if (expiresAt != null) {
                 Duration remainingTtl = Duration.between(Instant.now(clock), expiresAt);
-                if (!remainingTtl.isNegative() && !remainingTtl.isZero()) {
+                if (remainingTtl.toMillis() > 0) {
                     redisService.set(cacheKey, shortUrl.getOriginalUrl(), remainingTtl);
                     logger.debug("Cached short code '{}' in Redis with TTL {} ms", shortUrl.getShortCode(), remainingTtl.toMillis());
                 }

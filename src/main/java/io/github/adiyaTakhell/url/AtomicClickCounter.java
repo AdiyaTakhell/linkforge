@@ -240,12 +240,13 @@ public class AtomicClickCounter {
         }
         synchronized (coldSeedLock) {
             pendingRedisLiveReconcile.remove(shortCode);
-        }
-        AtomicLong counter = inMemoryCounters.get(shortCode);
-        if (counter != null) {
-            counter.set(value);
-        } else {
-            inMemoryCounters.put(shortCode, new AtomicLong(value));
+            AtomicLong counter = inMemoryCounters.get(shortCode);
+            if (counter != null) {
+                counter.set(value);
+            } else {
+                ensureCapacity();
+                inMemoryCounters.put(shortCode, new AtomicLong(value));
+            }
         }
     }
 
@@ -358,6 +359,7 @@ public class AtomicClickCounter {
             }
 
             Map<String, Long> drainedInMemory = new LinkedHashMap<>();
+            Map<String, Long> reconcileCandidates = new LinkedHashMap<>();
             Set<String> removedFromReconcileBeforeDb = new HashSet<>();
 
             synchronized (coldSeedLock) {
@@ -374,21 +376,43 @@ public class AtomicClickCounter {
                 }
 
                 if (redisService != null && !pendingRedisLiveReconcile.isEmpty()) {
-                    for (Map.Entry<String, AtomicLong> entry : pendingRedisLiveReconcile.entrySet()) {
-                        String shortCode = entry.getKey();
-                        long liveDelta = entry.getValue().get();
-                        if (liveDelta <= 0) {
-                            continue;
-                        }
-                        try {
-                            Long updated = redisService.incrementByIfPresent(REDIS_COUNTER_PREFIX + shortCode, liveDelta);
-                            addToMap(pendingRedisLiveReconcile, shortCode, -liveDelta);
-                            if (updated == null) {
-                                removedFromReconcileBeforeDb.add(shortCode);
+                    for (String shortCode : pendingRedisLiveReconcile.keySet()) {
+                        pendingRedisLiveReconcile.computeIfPresent(shortCode, (k, v) -> {
+                            long liveDelta = v.getAndSet(0L);
+                            if (liveDelta > 0) {
+                                reconcileCandidates.merge(shortCode, liveDelta, Long::sum);
                             }
-                        } catch (Exception ex) {
-                            logger.warn("Failed reconciling live Redis counter for '{}': {}", shortCode, ex.getMessage());
-                            break;
+                            return null;
+                        });
+                    }
+                }
+            }
+
+            if (redisService != null && !reconcileCandidates.isEmpty()) {
+                Map<String, Long> failedReconciles = new LinkedHashMap<>();
+                boolean redisFailed = false;
+                for (Map.Entry<String, Long> entry : reconcileCandidates.entrySet()) {
+                    String shortCode = entry.getKey();
+                    long liveDelta = entry.getValue();
+                    if (redisFailed) {
+                        failedReconciles.put(shortCode, liveDelta);
+                        continue;
+                    }
+                    try {
+                        Long updated = redisService.incrementByIfPresent(REDIS_COUNTER_PREFIX + shortCode, liveDelta);
+                        if (updated == null) {
+                            removedFromReconcileBeforeDb.add(shortCode);
+                        }
+                    } catch (Exception ex) {
+                        logger.warn("Failed reconciling live Redis counter for '{}': {}", shortCode, ex.getMessage());
+                        failedReconciles.put(shortCode, liveDelta);
+                        redisFailed = true;
+                    }
+                }
+                if (!failedReconciles.isEmpty()) {
+                    synchronized (coldSeedLock) {
+                        for (Map.Entry<String, Long> entry : failedReconciles.entrySet()) {
+                            addToMap(pendingRedisLiveReconcile, entry.getKey(), entry.getValue());
                         }
                     }
                 }
@@ -494,26 +518,23 @@ public class AtomicClickCounter {
     }
 
     private long incrementInMemory(String shortCode, Long knownDbClickCount) {
-        AtomicLong counter = inMemoryCounters.get(shortCode);
-        if (counter == null) {
-            ensureCapacity();
-            synchronized (coldSeedLock) {
-                counter = inMemoryCounters.get(shortCode);
-                if (counter == null) {
-                    long currentDbVal = resolveDbClickCount(shortCode, knownDbClickCount);
-                    long seed = currentDbVal
-                            + getMapValue(pendingInMemoryDeltas, shortCode)
-                            + getMapValue(inFlightInMemoryDeltas, shortCode);
-                    AtomicLong candidate = new AtomicLong(seed);
-                    AtomicLong existing = inMemoryCounters.putIfAbsent(shortCode, candidate);
-                    counter = existing != null ? existing : candidate;
-                }
+        synchronized (coldSeedLock) {
+            AtomicLong counter = inMemoryCounters.get(shortCode);
+            if (counter == null) {
+                ensureCapacity();
+                long currentDbVal = resolveDbClickCount(shortCode, knownDbClickCount);
+                long seed = currentDbVal
+                        + getMapValue(pendingInMemoryDeltas, shortCode)
+                        + getMapValue(inFlightInMemoryDeltas, shortCode);
+                AtomicLong candidate = new AtomicLong(seed);
+                AtomicLong existing = inMemoryCounters.putIfAbsent(shortCode, candidate);
+                counter = existing != null ? existing : candidate;
             }
+            long newCount = counter.incrementAndGet();
+            recordInMemoryPendingDelta(shortCode, 1L);
+            addToMap(pendingRedisLiveReconcile, shortCode, 1L);
+            return newCount;
         }
-        long newCount = counter.incrementAndGet();
-        recordInMemoryPendingDelta(shortCode, 1L);
-        addToMap(pendingRedisLiveReconcile, shortCode, 1L);
-        return newCount;
     }
 
     private long resolveDbClickCount(String shortCode, Long knownDbClickCount) {

@@ -253,4 +253,42 @@ class ShortUrlControllerTest {
                 .andExpect(jsonPath("$.shortCode").value("spring"))
                 .andExpect(jsonPath("$.clickCount").value(15));
     }
+
+    @Test
+    @DisplayName("POST /api/v1/public/urls - Case-insensitive HTTPS scheme is accepted")
+    void createPublicShortUrl_UppercaseScheme_Accepted() throws Exception {
+        CreateShortUrlRequest request = new CreateShortUrlRequest("HTTPS://spring.io/guides", null);
+        ShortUrlResponse response = new ShortUrlResponse("upper1", "HTTPS://spring.io/guides", Instant.now(), null);
+        when(shortUrlService.createShortUrl(any(CreateShortUrlRequest.class))).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/public/urls")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.shortCode").value("upper1"));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/public/urls - Multiple validation errors on one field are preserved")
+    void createPublicShortUrl_MultipleErrorsOnSameField_PreservesAllMessages() throws Exception {
+        CreateShortUrlRequest request = new CreateShortUrlRequest("ftp://invalid-host", null);
+
+        mockMvc.perform(post("/api/v1/public/urls")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.originalUrl",
+                        org.hamcrest.Matchers.containsString("Original URL must use http or https protocol")));
+
+        CreateShortUrlRequest blankRequest = new CreateShortUrlRequest("", null);
+        mockMvc.perform(post("/api/v1/public/urls")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(blankRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.originalUrl",
+                        org.hamcrest.Matchers.allOf(
+                                org.hamcrest.Matchers.containsString("Original URL must not be blank"),
+                                org.hamcrest.Matchers.containsString("Original URL must use http or https protocol")
+                        )));
+    }
 }

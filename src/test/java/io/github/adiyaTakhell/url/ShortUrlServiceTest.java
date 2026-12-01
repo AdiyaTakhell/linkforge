@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -506,5 +507,91 @@ class ShortUrlServiceTest {
         assertThatThrownBy(() -> shortUrlService.getClickCount("owner-code", other))
                 .isInstanceOf(AccessDeniedException.class)
                 .hasMessageContaining("Access is denied");
+    }
+
+    @Test
+    @DisplayName("Should negative-cache missing and expired short codes in Redis to avoid repeated DB lookups")
+    void getOriginalUrl_NegativeCache_AvoidsRepeatedDbQueries() {
+        RedisService mockRedis = mock(RedisService.class);
+        AtomicClickCounter mockCounter = mock(AtomicClickCounter.class);
+        ShortUrlService cachedService = new ShortUrlService(
+                shortUrlRepository,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+                new RandomShortCodeGenerator(),
+                new DefaultExpirationPolicy(),
+                mockCounter,
+                mockRedis
+        );
+
+        when(mockRedis.get("url:target:missing")).thenReturn(Optional.empty());
+        when(mockRedis.get("url:negative:missing"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of("NOT_FOUND"));
+        when(shortUrlRepository.findByShortCode("missing")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> cachedService.getOriginalUrl("missing"))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> cachedService.getOriginalUrl("missing"))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verify(shortUrlRepository, org.mockito.Mockito.times(1)).findByShortCode("missing");
+        verify(mockRedis).set("url:negative:missing", "NOT_FOUND", Duration.ofSeconds(60));
+
+        when(mockRedis.get("url:target:exp")).thenReturn(Optional.empty());
+        when(mockRedis.get("url:negative:exp")).thenReturn(Optional.of("EXPIRED"));
+        assertThatThrownBy(() -> cachedService.getOriginalUrl("exp"))
+                .isInstanceOf(UrlExpiredException.class);
+        verify(shortUrlRepository, never()).findByShortCode("exp");
+    }
+
+    @Test
+    @DisplayName("Should skip caching target URL with sub-millisecond remaining TTL and evict negative cache on create")
+    void createShortUrl_EvictsNegativeCacheAndSkipsSubMillisecondCacheTtl() {
+        RedisService mockRedis = mock(RedisService.class);
+        AtomicClickCounter mockCounter = mock(AtomicClickCounter.class);
+        ShortUrlService cachedService = new ShortUrlService(
+                shortUrlRepository,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+                new RandomShortCodeGenerator(),
+                new DefaultExpirationPolicy(),
+                mockCounter,
+                mockRedis
+        );
+
+        User owner = new User("owner@example.com", "hash", Role.CLIENT);
+        CreateShortUrlRequest request = new CreateShortUrlRequest("https://example.com/tiny-ttl", "tiny", FIXED_NOW.plusNanos(500_000));
+        when(shortUrlRepository.existsByShortCode("tiny")).thenReturn(false);
+        when(shortUrlRepository.getNextSequenceValue()).thenReturn(1L);
+        when(shortUrlRepository.save(any(ShortUrl.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        cachedService.createShortUrl(request, owner);
+
+        verify(mockRedis).delete("url:negative:tiny");
+        verify(mockRedis, never()).set(eq("url:target:tiny"), anyString(), any(Duration.class));
+    }
+
+    @Test
+    @DisplayName("Should fail fast with ShortCodeConflictException when generated short code collides for all attempts")
+    void createShortUrl_ExhaustedCollisionRetries_ThrowsShortCodeConflictException() {
+        ShortCodeGenerator collidingGenerator = mock(ShortCodeGenerator.class);
+        when(collidingGenerator.generate()).thenReturn("dup1234");
+        ShortUrlService boundedService = new ShortUrlService(
+                shortUrlRepository,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+                collidingGenerator,
+                new DefaultExpirationPolicy(),
+                null,
+                null
+        );
+
+        when(shortUrlRepository.existsByShortCode("dup1234")).thenReturn(true);
+
+        CreateShortUrlRequest request = new CreateShortUrlRequest("https://example.com/exhausted", null);
+        assertThatThrownBy(() -> boundedService.createShortUrl(request))
+                .isInstanceOf(ShortCodeConflictException.class)
+                .hasMessageContaining("after 5 attempts");
+
+        verify(shortUrlRepository, org.mockito.Mockito.times(5)).existsByShortCode("dup1234");
+        verify(shortUrlRepository, never()).save(any());
     }
 }
