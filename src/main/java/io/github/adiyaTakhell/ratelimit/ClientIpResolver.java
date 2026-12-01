@@ -39,12 +39,6 @@ public class ClientIpResolver {
         this.trustProxyHeaders = trustProxyHeaders;
     }
 
-    /**
-     * Resolves the normalized client IP address for rate limiting.
-     *
-     * @param request incoming HTTP request
-     * @return non-blank client IP string
-     */
     public String resolveClientIp(HttpServletRequest request) {
         if (request == null) {
             return UNKNOWN_IP;

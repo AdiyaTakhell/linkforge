@@ -109,27 +109,12 @@ public class AtomicClickCounter {
         this(shortUrlRepository, null, null, null);
     }
 
-    /**
-     * Atomically increments the click counter for the given short code in Redis
-     * (with pending write-behind delta tracking) or non-blocking in-memory fallback.
-     * Never writes synchronously to the database on the redirect path.
-     *
-     * @param shortCode the short code to increment
-     * @return the new incremented click count
-     */
+    // Redirect path never writes synchronously to PostgreSQL.
     public long incrementAndGet(String shortCode) {
         return incrementAndGet(shortCode, null);
     }
 
-    /**
-     * Atomically increments the click counter for the given short code in Redis
-     * (with pending write-behind delta tracking) or non-blocking in-memory fallback,
-     * optionally reusing an already-fetched DB click count for cold-start seeding.
-     *
-     * @param shortCode         the short code to increment
-     * @param knownDbClickCount optional DB click count already loaded by caller, or {@code null}
-     * @return the new incremented click count
-     */
+    // Reuses knownDbClickCount for cold-start seeding without blocking the redirect path on DB writes.
     public long incrementAndGet(String shortCode, Long knownDbClickCount) {
         long newCount;
         String redisKey = REDIS_COUNTER_PREFIX + shortCode;
@@ -173,12 +158,6 @@ public class AtomicClickCounter {
         return newCount;
     }
 
-    /**
-     * Retrieves the current click count for the given short code from Redis, memory, or database.
-     *
-     * @param shortCode the short code
-     * @return the current click count
-     */
     public long getCount(String shortCode) {
         String redisKey = REDIS_COUNTER_PREFIX + shortCode;
         if (redisService != null) {
@@ -205,12 +184,6 @@ public class AtomicClickCounter {
         }
     }
 
-    /**
-     * Returns the underlying thread-safe AtomicLong counter for the given short code.
-     *
-     * @param shortCode the short code
-     * @return AtomicLong counter instance
-     */
     public AtomicLong getAtomicCounter(String shortCode) {
         AtomicLong counter = inMemoryCounters.get(shortCode);
         if (counter != null) {
@@ -223,12 +196,6 @@ public class AtomicClickCounter {
         return existing != null ? existing : candidate;
     }
 
-    /**
-     * Resets or seeds the atomic counter for testing or cache invalidation.
-     *
-     * @param shortCode the short code
-     * @param value     the new counter value
-     */
     public void setCounter(String shortCode, long value) {
         String redisKey = REDIS_COUNTER_PREFIX + shortCode;
         if (redisService != null) {
@@ -250,11 +217,6 @@ public class AtomicClickCounter {
         }
     }
 
-    /**
-     * Evicts the in-memory and Redis counter entries and pending flush deltas for the given short code.
-     *
-     * @param shortCode the short code
-     */
     public void evict(String shortCode) {
         String redisKey = REDIS_COUNTER_PREFIX + shortCode;
         String pendingKey = REDIS_PENDING_PREFIX + shortCode;
@@ -297,12 +259,7 @@ public class AtomicClickCounter {
         }
     }
 
-    /**
-     * Drains accumulated pending click deltas from Redis and in-memory fallback and
-     * persists them in batch to PostgreSQL. Re-queues deltas if the database write fails.
-     *
-     * @return the number of short codes flushed to the database
-     */
+    // Re-queues deltas if the database batch write fails.
     public int flushClickCounts() {
         flushLock.lock();
         try {

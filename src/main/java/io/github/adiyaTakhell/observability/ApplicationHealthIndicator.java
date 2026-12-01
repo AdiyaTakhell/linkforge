@@ -10,9 +10,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
-/**
- * Application-level Actuator health indicator reporting LinkForge runtime readiness and uptime.
- */
 @Component("application")
 public class ApplicationHealthIndicator extends AbstractHealthIndicator {
 

@@ -9,10 +9,6 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 
-/**
- * Default expiration policy enforcing configurable maximum lifetime for anonymous links,
- * optional lifetime for authenticated links, and strict future-validation.
- */
 @Component
 public class DefaultExpirationPolicy implements ExpirationPolicy {
 

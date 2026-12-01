@@ -69,12 +69,10 @@ class ShortUrlRedisIntegrationTest {
         ShortUrlResponse response = shortUrlService.createShortUrl(request, testUser);
         String shortCode = response.shortCode();
 
-        // Verify key exists in Redis cache
         String cacheKey = "url:target:" + shortCode;
         Optional<String> cachedUrl = redisService.get(cacheKey);
         assertThat(cachedUrl).isPresent().contains("https://example.com/cached-target");
 
-        // Verify Redis TTL is positive and within 30 minutes
         long ttlSeconds = redisService.getExpireSeconds(cacheKey);
         assertThat(ttlSeconds).isPositive().isLessThanOrEqualTo(1800);
     }
@@ -86,19 +84,15 @@ class ShortUrlRedisIntegrationTest {
         ShortUrlResponse created = shortUrlService.createShortUrl(request, testUser);
         String code = created.shortCode();
 
-        // First hit
         String url1 = shortUrlService.getOriginalUrl(code);
         assertThat(url1).isEqualTo("https://example.com/fast-redirect");
 
-        // Second hit
         String url2 = shortUrlService.getOriginalUrl(code);
         assertThat(url2).isEqualTo("https://example.com/fast-redirect");
 
-        // Click count via service
         long clicks = shortUrlService.getClickCount(code, testUser);
         assertThat(clicks).isEqualTo(2L);
 
-        // Counter in Redis
         long redisCounter = redisService.getCounter("counter:clicks:" + code);
         assertThat(redisCounter).isEqualTo(2L);
     }
@@ -132,7 +126,6 @@ class ShortUrlRedisIntegrationTest {
     @Test
     @DisplayName("Expired URL throws UrlExpiredException")
     void testExpiredUrl_ThrowsException() {
-        // Create an already-expired URL directly in repository
         Long seqId = shortUrlRepository.getNextSequenceValue();
         String code = "exp-" + seqId;
         ShortUrl expiredUrl = ShortUrl.builder()
@@ -157,7 +150,6 @@ class ShortUrlRedisIntegrationTest {
         ShortUrlResponse created = shortUrlService.createShortUrl(request, testUser);
         String code = created.shortCode();
 
-        // 5 sequential + 20 concurrent redirects
         for (int i = 0; i < 5; i++) {
             assertThat(shortUrlService.getOriginalUrl(code)).isEqualTo("https://example.com/redis-batch-flush");
         }

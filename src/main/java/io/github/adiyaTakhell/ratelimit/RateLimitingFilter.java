@@ -19,9 +19,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 
-/**
- * Servlet filter enforcing per-IP rate limiting in the Spring Security filter chain.
- */
 @Component
 public class RateLimitingFilter extends OncePerRequestFilter {
 

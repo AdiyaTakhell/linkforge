@@ -6,9 +6,6 @@ import org.springframework.data.domain.Sort;
 
 import java.util.Set;
 
-/**
- * Shared pagination clamping and sort-field allowlisting utilities for REST controllers.
- */
 public final class PaginationUtils {
 
     public static final int MIN_PAGE_SIZE = 1;
@@ -17,9 +14,6 @@ public final class PaginationUtils {
     private PaginationUtils() {
     }
 
-    /**
-     * Clamps page index and size and restricts sorting to an explicit allowlist of properties.
-     */
     public static Pageable sanitizePageable(Pageable pageable, Set<String> allowedFields, String defaultField) {
         int page = Math.max(0, pageable.getPageNumber());
         int size = Math.clamp(pageable.getPageSize(), MIN_PAGE_SIZE, MAX_PAGE_SIZE);

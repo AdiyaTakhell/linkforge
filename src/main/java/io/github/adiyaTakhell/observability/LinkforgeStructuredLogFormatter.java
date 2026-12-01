@@ -10,10 +10,6 @@ import org.springframework.core.env.Environment;
 import java.time.Instant;
 import java.util.Map;
 
-/**
- * Spring Boot structured log formatter emitting single-line JSON log records
- * with consistent production observability fields.
- */
 public class LinkforgeStructuredLogFormatter extends JsonWriterStructuredLogFormatter<ILoggingEvent> {
 
     private static final String DEFAULT_SERVICE_NAME = "linkforge";

@@ -5,9 +5,6 @@ import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 
-/**
- * Default code generation strategy using cryptographically secure random alphanumeric characters.
- */
 @Component
 @Primary
 public class RandomShortCodeGenerator implements ShortCodeGenerator {

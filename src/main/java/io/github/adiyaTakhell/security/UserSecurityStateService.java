@@ -104,11 +104,7 @@ public class UserSecurityStateService {
     }
 
     /**
-     * Retrieves the active role for the given user:
-     * 1. Reads from Redis (fast path, zero DB queries on hit).
-     * 2. On Redis miss or outage, checks PostgreSQL (authoritative source) and re-warms Redis when healthy.
-     * 3. Falls back to bounded local cache if DB is unavailable (or null/not configured in unit tests).
-     * Returns {@code null} if the user has been deleted or cannot be verified when DB lookup fails.
+     * Resolves active role from Redis, PostgreSQL, then bounded local cache; returns null if revoked.
      */
     public Role getActiveRole(Long userId, Role fallbackRole) {
         if (userId == null) {
@@ -117,7 +113,6 @@ public class UserSecurityStateService {
         String key = REDIS_SECURITY_PREFIX + userId;
         boolean redisAvailable = false;
 
-        // 1. Try reading from Redis
         if (redisService != null) {
             try {
                 Optional<String> cached = redisService.get(key);
@@ -142,7 +137,6 @@ public class UserSecurityStateService {
             }
         }
 
-        // 2. On Redis miss or outage, consult PostgreSQL as source of truth
         boolean dbQueriedAndFailed = false;
         if (userRepository != null) {
             try {
@@ -167,7 +161,6 @@ public class UserSecurityStateService {
             }
         }
 
-        // 3. Fall back to bounded, TTL-checked local in-memory cache
         String localState = getLocal(userId);
         if (localState != null) {
             if (STATUS_DELETED.equals(localState)) {
@@ -179,7 +172,7 @@ public class UserSecurityStateService {
             }
         }
 
-        // 4. Fail closed if DB verification was configured and failed; only trust fallbackRole in DB-less unit mode
+        // Fail closed if DB verification failed; only trust fallbackRole in DB-less unit mode.
         return dbQueriedAndFailed ? null : fallbackRole;
     }
 

@@ -63,10 +63,6 @@ class RedisServiceTest {
         redisService.delete(testPrefix + "ifPresentKey");
     }
 
-    // ==========================================
-    // 1. Caching Tests
-    // ==========================================
-
     @Test
     @DisplayName("Set and get should store and retrieve cache value")
     void testSetAndGet() {
@@ -82,22 +78,16 @@ class RedisServiceTest {
         assertThat(redisService.get(key)).isEmpty();
     }
 
-    // ==========================================
-    // 2. Expiration Tests
-    // ==========================================
-
     @Test
     @DisplayName("Set with TTL and Expire should enforce key expiration")
     void testExpirationAndTTL() throws InterruptedException {
         String key = testPrefix + "expireKey";
-        // Set with 2-second TTL
         redisService.set(key, "temporary-val", Duration.ofSeconds(2));
 
         assertThat(redisService.get(key)).isPresent().contains("temporary-val");
         long ttlSeconds = redisService.getExpireSeconds(key);
         assertThat(ttlSeconds).isGreaterThan(0);
 
-        // Sleep to let it expire
         Thread.sleep(2500);
 
         assertThat(redisService.get(key)).isEmpty();
@@ -110,18 +100,12 @@ class RedisServiceTest {
         String key = testPrefix + "expireKey";
         redisService.set(key, "persist-val");
 
-        // Expire in 60 seconds
         redisService.expireAt(key, Instant.now().plusSeconds(60));
         assertThat(redisService.getExpireSeconds(key)).isGreaterThan(0);
 
-        // Persist removes the TTL
         redisService.persist(key);
         assertThat(redisService.getExpireSeconds(key)).isEqualTo(-1L);
     }
-
-    // ==========================================
-    // 3. Atomic Operations Tests
-    // ==========================================
 
     @Test
     @DisplayName("SetIfAbsent (SETNX) atomically sets only if key does not exist")
@@ -161,10 +145,6 @@ class RedisServiceTest {
         assertThat(deletedCorrect).isTrue();
         assertThat(redisService.hasKey(key)).isFalse();
     }
-
-    // ==========================================
-    // 4. Counters Tests
-    // ==========================================
 
     @Test
     @DisplayName("Increment, Decrement, and IncrementBy operate atomically on counter")
@@ -216,10 +196,6 @@ class RedisServiceTest {
 
         assertThat(redisService.getCounter(key)).isEqualTo(concurrency);
     }
-
-    // ==========================================
-    // 5. Sets & Atomic Counter Drain Tests
-    // ==========================================
 
     @Test
     @DisplayName("Set operations and atomic getAndDeleteCounter work safely")

@@ -1,9 +1,5 @@
 package io.github.adiyaTakhell.observability;
 
-/**
- * Shared constants for structured logging, MDC correlation keys, HTTP headers,
- * and Micrometer metric names across LinkForge.
- */
 public final class ObservabilityConstants {
 
     public static final String HEADER_REQUEST_ID = "X-Request-Id";

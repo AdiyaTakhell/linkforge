@@ -14,10 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 
-/**
- * Shared utilities for creating and writing RFC 9457 {@link ProblemDetail} error responses
- * consistently across MVC exception handlers and servlet security/rate-limiting filters.
- */
 public final class SecurityResponseUtils {
 
     private SecurityResponseUtils() {

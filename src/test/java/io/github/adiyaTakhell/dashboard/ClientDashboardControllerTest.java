@@ -31,7 +31,6 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
     void clientUser_canViewStatsAndUrls() throws Exception {
         String clientToken = registerAndLoginClient("client.stats@example.com", "Password123!");
 
-        // Initially stats are 0
         mockMvc.perform(get("/api/v1/client/stats")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
@@ -40,7 +39,6 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.activeLinks", is(0)))
                 .andExpect(jsonPath("$.expiredLinks", is(0)));
 
-        // Create short URLs: 1 active, 1 expired
         performCreateShortUrl(clientToken, "https://example.com/active", "client-active", null)
                 .andExpect(status().isCreated());
 
@@ -49,7 +47,6 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
         jdbcTemplate.update("UPDATE short_links SET expires_at = ? WHERE short_code = 'client-expired'",
                 java.sql.Timestamp.from(Instant.now().minus(2, ChronoUnit.HOURS)));
 
-        // Check stats now: 2 total, 1 active, 1 expired
         mockMvc.perform(get("/api/v1/client/stats")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken))
                 .andExpect(status().isOk())
@@ -57,7 +54,6 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.activeLinks", is(1)))
                 .andExpect(jsonPath("$.expiredLinks", is(1)));
 
-        // Fetch client URLs with pagination
         mockMvc.perform(get("/api/v1/client/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
                         .param("page", "0")
@@ -75,7 +71,6 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.empty", is(false)))
                 .andExpect(jsonPath("$.content", hasSize(2)));
 
-        // Search client URLs
         mockMvc.perform(get("/api/v1/client/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + clientToken)
                         .param("search", "active"))
@@ -90,22 +85,18 @@ class ClientDashboardControllerTest extends BaseSecurityE2ETest {
         String userA = registerAndLoginClient("user.a@example.com", "Password123!");
         String userB = registerAndLoginClient("user.b@example.com", "Password123!");
 
-        // User A creates a link
         performCreateShortUrl(userA, "https://example.com/usera", "code-a", null)
                 .andExpect(status().isCreated());
 
-        // User B tries to delete code-a -> 403 Forbidden
         mockMvc.perform(delete("/api/v1/client/urls/code-a")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userB))
                 .andExpect(status().isForbidden());
 
-        // User A can successfully delete code-a -> 200 OK
         mockMvc.perform(delete("/api/v1/client/urls/code-a")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userA))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.message").exists());
 
-        // Now code-a is deleted; deleting again -> 404 Not Found
         mockMvc.perform(delete("/api/v1/client/urls/code-a")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + userA))
                 .andExpect(status().isNotFound());

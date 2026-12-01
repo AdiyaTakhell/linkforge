@@ -64,8 +64,6 @@ public class DashboardService {
         this.userSecurityStateService = userSecurityStateService;
     }
 
-    // Client Dashboard Methods
-
     public ClientDashboardStatsResponse getClientStats(User currentUser) {
         Objects.requireNonNull(currentUser, "currentUser must not be null");
         Instant now = Instant.now(clock);
@@ -125,8 +123,6 @@ public class DashboardService {
         shortUrlRepository.delete(shortUrl);
         logger.info("Short URL '{}' successfully deleted by user {}", shortCode, currentUser.getEmail());
     }
-
-    // Admin Dashboard Methods
 
     public AdminDashboardStatsResponse getAdminStats() {
         Instant now = Instant.now(clock);

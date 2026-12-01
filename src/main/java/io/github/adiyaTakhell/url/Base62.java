@@ -11,12 +11,6 @@ public final class Base62 {
     private Base62() {
     }
 
-    /**
-     * Encodes a positive numeric identifier to a Base62 string.
-     *
-     * @param value numeric ID to encode
-     * @return Base62-encoded string
-     */
     public static String encode(long value) {
         if (value < 0) {
             throw new IllegalArgumentException("Cannot encode negative number: " + value);
@@ -33,12 +27,6 @@ public final class Base62 {
         return sb.reverse().toString();
     }
 
-    /**
-     * Decodes a Base62 string back to its original numeric ID.
-     *
-     * @param str Base62-encoded string
-     * @return decoded numeric ID
-     */
     public static long decode(String str) {
         if (str == null || str.isEmpty()) {
             throw new IllegalArgumentException("Input string cannot be null or empty");

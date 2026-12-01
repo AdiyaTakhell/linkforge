@@ -43,11 +43,9 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
         String adminToken = registerAndLoginAdmin("admin.master@example.com", "Password123!");
         String clientToken = registerAndLoginClient("client.subject@example.com", "Password123!");
 
-        // Client creates a URL
         performCreateShortUrl(clientToken, "https://example.com/client-url", "code-admin-view", null)
                 .andExpect(status().isCreated());
 
-        // Admin checks stats
         mockMvc.perform(get("/api/v1/admin/stats")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -56,7 +54,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.adminUsers", greaterThanOrEqualTo(1)))
                 .andExpect(jsonPath("$.clientUsers", greaterThanOrEqualTo(1)));
 
-        // Admin checks all URLs
         mockMvc.perform(get("/api/v1/admin/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .param("search", "code-admin-view"))
@@ -65,7 +62,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.content[0].shortCode", is("code-admin-view")))
                 .andExpect(jsonPath("$.content[0].userEmail", is("client.subject@example.com")));
 
-        // Admin checks user accounts list
         mockMvc.perform(get("/api/v1/admin/users")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .param("search", "client.subject"))
@@ -75,12 +71,10 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.content[0].role", is("CLIENT")))
                 .andExpect(jsonPath("$.content[0].totalLinks", is(1)));
 
-        // Admin can delete any user's URL
         mockMvc.perform(delete("/api/v1/admin/urls/code-admin-view")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
-        // Verify URL is now gone
         mockMvc.perform(get("/api/v1/admin/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .param("search", "code-admin-view"))
@@ -99,7 +93,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
         Long adminUserId = jdbcTemplate.queryForObject(
                 "SELECT id FROM users WHERE email = 'admin.gov@example.com'", Long.class);
 
-        // Promote client to ADMIN
         UpdateUserRoleRequest promoteReq = new UpdateUserRoleRequest(Role.ADMIN);
         mockMvc.perform(patch("/api/v1/admin/users/" + clientUserId + "/role")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
@@ -108,7 +101,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role", is("ADMIN")));
 
-        // Admin cannot demote own account -> 400 Bad Request
         UpdateUserRoleRequest selfDemoteReq = new UpdateUserRoleRequest(Role.CLIENT);
         mockMvc.perform(patch("/api/v1/admin/users/" + adminUserId + "/role")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
@@ -116,12 +108,10 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                         .content(objectMapper.writeValueAsString(selfDemoteReq)))
                 .andExpect(status().isBadRequest());
 
-        // Admin cannot delete own account -> 400 Bad Request
         mockMvc.perform(delete("/api/v1/admin/users/" + adminUserId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
 
-        // Admin can delete client account -> 200 OK
         mockMvc.perform(delete("/api/v1/admin/users/" + clientUserId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
                 .andExpect(status().isOk());
@@ -132,7 +122,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
     void adminUrlPaginationAndMetadata() throws Exception {
         String adminToken = registerAndLoginAdmin("admin.paging@example.com", "Password123!");
 
-        // Create 3 short URLs
         performCreateShortUrl(adminToken, "https://example.com/p1", "page-1", null)
                 .andExpect(status().isCreated());
         performCreateShortUrl(adminToken, "https://example.com/p2", "page-2", null)
@@ -140,7 +129,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
         performCreateShortUrl(adminToken, "https://example.com/p3", "page-3", null)
                 .andExpect(status().isCreated());
 
-        // Test page=0, size=2
         mockMvc.perform(get("/api/v1/admin/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .param("page", "0")
@@ -158,7 +146,6 @@ class AdminDashboardControllerTest extends BaseSecurityE2ETest {
                 .andExpect(jsonPath("$.hasPrevious", is(false)))
                 .andExpect(jsonPath("$.empty", is(false)));
 
-        // Test page=1, size=2
         mockMvc.perform(get("/api/v1/admin/urls")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                         .param("page", "1")

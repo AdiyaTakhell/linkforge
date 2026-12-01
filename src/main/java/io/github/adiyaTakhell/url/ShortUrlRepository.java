@@ -32,7 +32,6 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     @Query("UPDATE ShortUrl s SET s.clickCount = s.clickCount + 1 WHERE s.id = :id")
     int incrementClickCountById(@Param("id") Long id);
 
-    // Client Dashboard Queries
     long countByUser(User user);
 
     @Query("SELECT COUNT(s) FROM ShortUrl s WHERE s.user = :user AND (s.expiresAt IS NULL OR s.expiresAt > :now)")
@@ -65,7 +64,6 @@ public interface ShortUrlRepository extends JpaRepository<ShortUrl, Long> {
     @Query("SELECT s FROM ShortUrl s WHERE s.user = :user AND (LOWER(s.originalUrl) LIKE :pattern ESCAPE '!' OR LOWER(s.shortCode) LIKE :pattern ESCAPE '!')")
     Page<ShortUrl> searchByUser(@Param("user") User user, @Param("pattern") String pattern, Pageable pageable);
 
-    // Admin Dashboard Queries
     @Query("""
             SELECT COUNT(s) AS totalLinks,
                    COALESCE(SUM(CASE WHEN s.user IS NOT NULL THEN 1L ELSE 0L END), 0L) AS userLinks,

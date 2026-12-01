@@ -209,6 +209,7 @@ public class ShortUrlService {
         }
 
         // Pre-warm Redis cache with URL and expiration TTL outside DB transaction
+        assert saved != null;
         evictNegativeCache(saved.getShortCode());
         cacheUrl(saved);
 
@@ -224,7 +225,7 @@ public class ShortUrlService {
     public String getOriginalUrl(String shortCode) {
         logger.debug("Resolving original URL for short code: {}", shortCode);
 
-        // 1. Check Redis positive & negative caches first (no DB transaction held)
+        // Keep Redis lookups outside any DB transaction.
         String cacheKey = REDIS_URL_TARGET_PREFIX + shortCode;
         if (redisService != null) {
             try {
@@ -261,7 +262,7 @@ public class ShortUrlService {
             }
         }
 
-        // 2. Cache miss: fetch from database inside a short read-only transaction, then release connection
+        // Release the DB connection immediately after reading before caching in Redis.
         ShortUrl shortUrl;
         try {
             shortUrl = executeReadOnly(() -> findByCode(shortCode));
@@ -284,7 +285,6 @@ public class ShortUrlService {
 
         clickCounter.incrementAndGet(shortCode, shortUrl.getClickCount());
 
-        // 3. Cache the resolved URL with appropriate TTL
         cacheUrl(shortUrl);
 
         if (linkforgeMetrics != null) {
