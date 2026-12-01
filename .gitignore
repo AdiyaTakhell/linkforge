@@ -33,7 +33,16 @@ build/
 .vscode/
 .agents
 
-### Environment files ###
+### Environment & sensitive files ###
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+credentials.json
+*secret*.json
+secrets/
