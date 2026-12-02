@@ -52,31 +52,36 @@ Latency-sensitive redirects read from Redis outside any database transaction and
 │       ├── dependency-review.yml       # PR dependency vulnerability gate
 │       ├── docker-ghcr.yml             # Container build, Trivy scan, SBOM, GHCR push
 │       └── workflow-lint.yml           # actionlint, 40-char SHA check, zizmor audit
-├── src/
-│   ├── main/
-│   │   ├── java/io/github/adiyaTakhell/
-│   │   │   ├── LinkforgeApplication.java
-│   │   │   ├── auth/                   # Registration, login, JWT responses
-│   │   │   ├── common/                 # Global exception handling, pagination, scheduling config
-│   │   │   ├── dashboard/              # Client and admin stats/search services and controllers
-│   │   │   ├── model/                  # Shared BaseEntity sequence mapping
-│   │   │   ├── observability/          # Structured JSON formatter, filter, Actuator health, metrics
-│   │   │   ├── ratelimit/              # Token bucket limiter, filter, trusted client IP resolver
-│   │   │   ├── redis/                  # Lettuce Upstash/local config and Lua operations service
-│   │   │   ├── security/               # SecurityFilterChain, JWT provider, security state service
-│   │   │   ├── url/                    # ShortUrl entity, Base62, code generators, expiration, click counter
-│   │   │   └── user/                   # User entity, roles, repository
-│   │   └── resources/
-│   │       ├── application.properties
-│   │       ├── application-local.properties
-│   │       ├── application-prod.properties
-│   │       └── db/migration/           # Flyway SQL scripts (V1 to V7)
-│   └── test/                           # Unit, MockMvc security, Redis, concurrency, and query budget tests
-├── .dockerignore
-├── .env.example
-├── docker-compose.yml                  # Local PostgreSQL 18 and Redis 7 containers
-├── Dockerfile                          # Multi-stage Java 25 Alpine runtime image (non-root user)
-└── pom.xml
+├── backend/
+│   ├── .mvn/
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/io/github/adiyaTakhell/
+│   │   │   │   ├── LinkforgeApplication.java
+│   │   │   │   ├── auth/               # Registration, login, JWT responses
+│   │   │   │   ├── common/             # Global exception handling, pagination, scheduling config
+│   │   │   │   ├── dashboard/          # Client and admin stats/search services and controllers
+│   │   │   │   ├── model/              # Shared BaseEntity sequence mapping
+│   │   │   │   ├── observability/      # Structured JSON formatter, filter, Actuator health, metrics
+│   │   │   │   ├── ratelimit/          # Token bucket limiter, filter, trusted client IP resolver
+│   │   │   │   ├── redis/              # Lettuce Upstash/local config and Lua operations service
+│   │   │   │   ├── security/           # SecurityFilterChain, JWT provider, security state service
+│   │   │   │   ├── url/                # ShortUrl entity, Base62, code generators, expiration, click counter
+│   │   │   │   └── user/               # User entity, roles, repository
+│   │   │   └── resources/
+│   │   │       ├── application.properties
+│   │   │       ├── application-local.properties
+│   │   │       ├── application-prod.properties
+│   │   │       └── db/migration/       # Flyway SQL scripts (V1 to V7)
+│   │   └── test/                       # Unit, MockMvc security, Redis, concurrency, and query budget tests
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── Dockerfile                      # Multi-stage Java 25 Alpine runtime image (non-root user)
+│   ├── mvnw
+│   ├── mvnw.cmd
+│   └── pom.xml
+├── frontend/                           # Reserved for frontend app
+└── docker-compose.yml                  # Local PostgreSQL 18 and Redis 7 containers
 ```
 
 ## Getting Started
@@ -97,7 +102,7 @@ This starts PostgreSQL on port `5432` (default DB `mydb`, user `myuser`, passwor
 
 ### 2. Configure Environment & Profile
 
-Shared defaults live in [application.properties](src/main/resources/application.properties), local defaults in [application-local.properties](src/main/resources/application-local.properties), and production settings in [application-prod.properties](src/main/resources/application-prod.properties). Copy [.env.example](.env.example) to `.env` for local runs (`local` imports `.env` optionally; OS environment variables take precedence).
+Shared defaults live in [application.properties](backend/src/main/resources/application.properties), local defaults in [application-local.properties](backend/src/main/resources/application-local.properties), and production settings in [application-prod.properties](backend/src/main/resources/application-prod.properties). Copy [.env.example](backend/.env.example) to `backend/.env` for local runs (`local` imports `.env` optionally; OS environment variables take precedence).
 
 | Variable | Required (`local`) | Required (`prod`) | Default / Example |
 |---|---|---|---|
@@ -106,7 +111,7 @@ Shared defaults live in [application.properties](src/main/resources/application.
 | `DB_USERNAME` | Yes | Yes | `myuser` |
 | `DB_PASSWORD` | Yes | Yes | `example` |
 | `REDIS_HOST` | Optional | Yes | `localhost` |
-| `REDIS_PORT` | Optional | Optional (`6379`) | `6379` |
+| `REDIS_PORT` | Optional (`6379`) | Optional (`6379`) | `6379` |
 | `REDIS_PASSWORD` | Yes | Yes | `redisexample` |
 | `REDIS_SSL_ENABLED` | Optional (`false`) | Optional (`true`) | `false` locally, `true` for Upstash |
 | `JWT_SECRET` | Yes | Yes | Random 256-bit+ (32+ char) secret |
@@ -116,6 +121,7 @@ Shared defaults live in [application.properties](src/main/resources/application.
 ### 3. Run Locally with Maven
 
 ```powershell
+cd backend
 .\mvnw spring-boot:run "-Dspring-boot.run.profiles=local"
 ```
 
@@ -126,7 +132,7 @@ The API listens on `http://localhost:8080`. Swagger UI is enabled in the `local`
 Because `localhost` inside an application container refers to the container itself, point `DB_URL` and `REDIS_HOST` to `host.docker.internal` on Docker Desktop:
 
 ```powershell
-docker build -t linkforge:local .
+docker build -t linkforge:local ./backend
 docker run --rm -p 8080:8080 `
   -e SPRING_PROFILES_ACTIVE=local `
   -e DB_URL=jdbc:postgresql://host.docker.internal:5432/mydb `
@@ -141,7 +147,7 @@ docker run --rm -p 8080:8080 `
 ### 5. Production Deployment Notes (Render / GHCR + Neon + Upstash)
 
 - After [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) passes on `main`, the image is published to `ghcr.io/<owner>/<repo>:latest`.
-- On Render (Docker service or existing GHCR image), set Health Check Path to `/actuator/health/readiness`, set `SPRING_PROFILES_ACTIVE=prod`, set `PORT=8080` (matching `EXPOSE 8080` and `SERVER_PORT`), set `RATE_LIMIT_TRUST_PROXY_HEADERS=true`, and provide Neon PostgreSQL (`?sslmode=require`), Upstash Redis, and `JWT_SECRET` environment variables.
+- On Render, either deploy `ghcr.io/<owner>/<repo>:latest` or connect this repository with **Root Directory** set to `backend` (Docker runtime). Set Health Check Path to `/actuator/health/readiness`, `SPRING_PROFILES_ACTIVE=prod`, `PORT=8080` (matching `EXPOSE 8080` and `SERVER_PORT`), `RATE_LIMIT_TRUST_PROXY_HEADERS=true`, and provide Neon PostgreSQL (`?sslmode=require`), Upstash Redis, and `JWT_SECRET` environment variables.
 
 ## API Endpoints
 
@@ -210,7 +216,7 @@ Environment toggles: `DB_HEALTH_ENABLED` (default `true`) and `REDIS_HEALTH_ENAB
 
 ## Database Migrations
 
-Flyway executes versioned SQL scripts under `src/main/resources/db/migration/` on startup:
+Flyway executes versioned SQL scripts under `backend/src/main/resources/db/migration/` on startup:
 
 - `V1__create_short_links.sql`: Creates `short_links` with unique constraint on `short_code`.
 - `V2__create_users_and_update_short_links.sql`: Creates `users` and links `short_links.user_id` with `ON DELETE SET NULL`.
@@ -223,7 +229,7 @@ Flyway executes versioned SQL scripts under `src/main/resources/db/migration/` o
 ## Development Workflow & Coding Standards
 
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) on `main` (`feat`, `fix`, `docs`, `refactor`, `ci`, `chore`).
-- Pull requests and pushes to `main` run [ci.yml](.github/workflows/ci.yml) (`./mvnw -B clean verify`), [codeql.yml](.github/workflows/codeql.yml), [dependency-review.yml](.github/workflows/dependency-review.yml), [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) (Trivy CVE gate + CycloneDX SBOM), and [workflow-lint.yml](.github/workflows/workflow-lint.yml) (`actionlint`, 40-char SHA pinning check, `zizmor`).
+- Pull requests and pushes to `main` run [ci.yml](.github/workflows/ci.yml) (`./mvnw -B clean verify` in `backend`), [codeql.yml](.github/workflows/codeql.yml), [dependency-review.yml](.github/workflows/dependency-review.yml), [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) (Trivy CVE gate + CycloneDX SBOM), and [workflow-lint.yml](.github/workflows/workflow-lint.yml) (`actionlint`, 40-char SHA pinning check, `zizmor`).
 - Keep credentials out of Git (`.env` is gitignored; `JWT_SECRET` and connection credentials are injected at runtime).
 - Keep `spring.jpa.hibernate.ddl-auto=validate` and `spring.jpa.open-in-view=false`; schema changes belong in Flyway migrations.
 - Keep comments restricted to non-obvious constraints, security guarantees, concurrency rules, and protocol behavior.
@@ -231,15 +237,16 @@ Flyway executes versioned SQL scripts under `src/main/resources/db/migration/` o
 ## Testing
 
 ```powershell
+cd backend
 .\mvnw test
 ```
 
-The test suite runs against isolated test configuration ([src/test/resources/application.properties](src/test/resources/application.properties)) covering unit tests, MockMvc authentication/authorization policies, Redis integration, concurrent click flushing, and query statement-budget checks.
+The test suite runs against isolated test configuration ([backend/src/test/resources/application.properties](backend/src/test/resources/application.properties)) covering unit tests, MockMvc authentication/authorization policies, Redis integration, concurrent click flushing, and query statement-budget checks.
 
 ## Contributing
 
 1. Branch from `main` and make focused changes following the coding standards above.
-2. Run `.\mvnw test` locally before opening a pull request.
+2. Run `.\mvnw test` inside `backend/` locally before opening a pull request.
 3. Confirm CI, CodeQL, dependency review, and container security scans pass.
 
 ## License

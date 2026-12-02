@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'frontend/**'
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - 'frontend/**'
   schedule:
     - cron: '30 2 * * 1'
   workflow_dispatch:
@@ -39,6 +43,7 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
+          cache-dependency-path: backend/pom.xml
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
@@ -46,9 +51,11 @@ jobs:
           languages: java-kotlin
 
       - name: Ensure Maven wrapper is executable
+        working-directory: backend
         run: chmod +x ./mvnw
 
       - name: Build Java application for analysis
+        working-directory: backend
         run: ./mvnw -B compile --no-transfer-progress
 
       - name: Perform CodeQL Analysis

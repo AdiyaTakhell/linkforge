@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'frontend/**'
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - 'frontend/**'
   workflow_dispatch:
 
 # Enforce the least privilege at the workflow level
@@ -22,6 +26,9 @@ jobs:
     name: Build & Test (Java 25)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
 
     steps:
       - name: Checkout repository
@@ -35,6 +42,7 @@ jobs:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
+          cache-dependency-path: backend/pom.xml
 
       - name: Ensure Maven wrapper is executable
         run: chmod +x ./mvnw
@@ -47,5 +55,5 @@ jobs:
         uses: actions/upload-artifact@50769540e7f4bd5e21e526ee35c689e35e0d6874 # v4.4.0
         with:
           name: surefire-test-reports
-          path: target/surefire-reports/
+          path: backend/target/surefire-reports/
           retention-days: 7

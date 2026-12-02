@@ -1,6 +1,7 @@
 HELP.md
 target/
-.mvn/wrapper/maven-wrapper.jar
+**/.mvn/wrapper/maven-wrapper.jar
+.m2/
 !**/src/main/**/target/
 !**/src/test/**/target/
 
@@ -32,6 +33,10 @@ build/
 ### VS Code ###
 .vscode/
 .agents
+
+### Frontend ###
+node_modules/
+dist/
 
 ### Environment & sensitive files ###
 .env

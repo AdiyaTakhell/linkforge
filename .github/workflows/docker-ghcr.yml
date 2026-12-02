@@ -9,6 +9,8 @@ on:
   pull_request:
     branches:
       - main
+    paths-ignore:
+      - 'frontend/**'
   workflow_dispatch:
 
 permissions:
@@ -44,7 +46,7 @@ jobs:
       - name: Build container image locally for scanning
         uses: docker/build-push-action@475d4dc5fbc0e2413a76319800ef83efb932b769 # v6.15.0
         with:
-          context: .
+          context: ./backend
           platforms: linux/amd64
           load: true
           push: false
@@ -135,7 +137,7 @@ jobs:
       - name: Build and push container image
         uses: docker/build-push-action@475d4dc5fbc0e2413a76319800ef83efb932b769 # v6.15.0
         with:
-          context: .
+          context: ./backend
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
