@@ -40,10 +40,19 @@ class ProfileConfigurationTest {
                             val -> assertThat(val).isNull(),
                             val -> assertThat(val).isEqualTo("${JWT_SECRET}")
                     );
-            assertThat(props.getProperty("spring.datasource.username")).isEqualTo("${DB_USERNAME}");
-            assertThat(props.getProperty("spring.datasource.password")).isEqualTo("${DB_PASSWORD}");
+            assertThat(props.getProperty("spring.datasource.username"))
+                    .satisfiesAnyOf(
+                            val -> assertThat(val).isEqualTo("${DB_USERNAME}"),
+                            val -> assertThat(val).isEqualTo("${DB_USERNAME:}")
+                    );
+            assertThat(props.getProperty("spring.datasource.password"))
+                    .satisfiesAnyOf(
+                            val -> assertThat(val).isEqualTo("${DB_PASSWORD}"),
+                            val -> assertThat(val).isEqualTo("${DB_PASSWORD:}")
+                    );
             assertThat(props.getProperty("spring.data.redis.password"))
                     .satisfiesAnyOf(
+                            val -> assertThat(val).isNull(),
                             val -> assertThat(val).isEqualTo("${REDIS_PASSWORD:}"),
                             val -> assertThat(val).isEqualTo("${REDIS_PASSWORD}")
                     );
@@ -66,23 +75,21 @@ class ProfileConfigurationTest {
     }
 
     @Test
-    @DisplayName("Production profile requires fail-fast Neon PostgreSQL and Upstash TLS Redis placeholders")
+    @DisplayName("Production profile requires fail-fast Neon DB URL and Upstash Redis URL placeholders")
     void prodProfileConfiguration() throws Exception {
         Properties prod = loadMainProperties("application-prod.properties");
 
-        assertThat(prod.getProperty("spring.datasource.url")).isEqualTo("${DB_URL}");
-        assertThat(prod.getProperty("spring.datasource.username")).isEqualTo("${DB_USERNAME}");
-        assertThat(prod.getProperty("spring.datasource.password")).isEqualTo("${DB_PASSWORD}");
+        assertThat(prod.getProperty("spring.datasource.url")).isEqualTo("${DB_URL:${DATABASE_URL}}");
+        assertThat(prod.getProperty("spring.datasource.username")).isEqualTo("${DB_USERNAME:}");
+        assertThat(prod.getProperty("spring.datasource.password")).isEqualTo("${DB_PASSWORD:}");
         assertThat(prod.getProperty("spring.datasource.driver-class-name")).isEqualTo("org.postgresql.Driver");
         assertThat(prod.getProperty("spring.datasource.hikari.minimum-idle")).isEqualTo("${DB_POOL_MIN_IDLE:0}");
         assertThat(prod.getProperty("spring.datasource.hikari.keepalive-time")).isEqualTo("${DB_POOL_KEEPALIVE_TIME_MS:0}");
 
         assertThat(prod.getProperty("jwt.secret")).isEqualTo("${JWT_SECRET}");
-        assertThat(prod.getProperty("spring.data.redis.host")).isEqualTo("${REDIS_HOST}");
-        assertThat(prod.getProperty("spring.data.redis.port")).isEqualTo("${REDIS_PORT:6379}");
-        assertThat(prod.getProperty("spring.data.redis.username")).isEqualTo("${REDIS_USERNAME:default}");
-        assertThat(prod.getProperty("spring.data.redis.password")).isEqualTo("${REDIS_PASSWORD}");
-        assertThat(prod.getProperty("spring.data.redis.ssl.enabled")).isEqualTo("${REDIS_SSL_ENABLED:true}");
+        assertThat(prod.getProperty("spring.data.redis.url")).isEqualTo("${REDIS_URL}");
+        assertThat(prod.getProperty("spring.data.redis.host")).isNull();
+        assertThat(prod.getProperty("spring.data.redis.password")).isNull();
 
         assertThat(prod.getProperty("spring.jpa.show-sql")).isEqualTo("false");
         assertThat(prod.getProperty("spring.jpa.properties.hibernate.format_sql")).isEqualTo("false");

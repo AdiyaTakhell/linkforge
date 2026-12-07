@@ -88,6 +88,7 @@ class ShortUrlControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "http://localhost/pub1234"))
                 .andExpect(jsonPath("$.shortCode").value("pub1234"))
                 .andExpect(jsonPath("$.expiresAt").isNotEmpty());
     }

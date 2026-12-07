@@ -93,7 +93,7 @@ class ShortUrlTest {
     }
 
     @Test
-    @DisplayName("ClickCount: Default is 0, incrementClickCount increments, toAtomicCounter returns atomic representation")
+    @DisplayName("ClickCount: Default is 0, incrementClickCount increments, and setClickCount updates count")
     void clickCount_Operations() {
         ShortUrl url = new ShortUrl("abc", "https://example.com");
         assertThat(url.getClickCount()).isEqualTo(0L);
@@ -106,11 +106,8 @@ class ShortUrlTest {
         assertThat(c2).isEqualTo(2L);
         assertThat(url.getClickCount()).isEqualTo(2L);
 
-        assertThat(url.toAtomicCounter().get()).isEqualTo(2L);
-
         url.setClickCount(10L);
         assertThat(url.getClickCount()).isEqualTo(10L);
-        assertThat(url.toAtomicCounter().get()).isEqualTo(10L);
     }
 
     @Test

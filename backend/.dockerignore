@@ -7,6 +7,15 @@ docker-compose*.yml
 
 .env
 .env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.crt
+credentials.json
+*secret*.json
+secrets/
 target/
 
 .idea/

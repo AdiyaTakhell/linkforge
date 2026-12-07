@@ -594,4 +594,42 @@ class ShortUrlServiceTest {
         verify(shortUrlRepository, org.mockito.Mockito.times(5)).existsByShortCode("dup1234");
         verify(shortUrlRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Should reject reserved custom short codes case-insensitively")
+    void createShortUrl_ReservedCustomCode_ThrowsIllegalArgumentException() {
+        User user = new User("user@example.com", "hash", Role.CLIENT);
+        CreateShortUrlRequest request = new CreateShortUrlRequest("https://example.com/docs", "Login");
+
+        assertThatThrownBy(() -> shortUrlService.createShortUrl(request, user))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Short code 'Login' is reserved and cannot be used");
+
+        verify(shortUrlRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should regenerate when generated short code matches a reserved word")
+    void createShortUrl_GeneratedCodeReserved_Regenerates() {
+        ShortCodeGenerator generator = mock(ShortCodeGenerator.class);
+        when(generator.generate()).thenReturn("health", "safe123");
+        ShortUrlService serviceWithGenerator = new ShortUrlService(
+                shortUrlRepository,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+                generator,
+                new DefaultExpirationPolicy(),
+                null,
+                null
+        );
+
+        when(shortUrlRepository.getNextSequenceValue()).thenReturn(10L);
+        when(shortUrlRepository.existsByShortCode("safe123")).thenReturn(false);
+        when(shortUrlRepository.save(any(ShortUrl.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ShortUrlResponse response = serviceWithGenerator.createShortUrl(
+                new CreateShortUrlRequest("https://example.com/health-check", null));
+
+        assertThat(response.shortCode()).isEqualTo("safe123");
+        verify(shortUrlRepository, never()).existsByShortCode("health");
+    }
 }

@@ -23,8 +23,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 @Service
@@ -37,6 +39,28 @@ public class ShortUrlService {
     private static final String NEGATIVE_EXPIRED = "EXPIRED";
     private static final Duration DEFAULT_CACHE_TTL = Duration.ofHours(24);
     private static final Duration DEFAULT_NEGATIVE_CACHE_TTL = Duration.ofSeconds(60);
+    private static final Set<String> RESERVED_SHORT_CODES = Set.of(
+            "api",
+            "auth",
+            "login",
+            "register",
+            "logout",
+            "dashboard",
+            "admin",
+            "client",
+            "public",
+            "urls",
+            "actuator",
+            "health",
+            "info",
+            "metrics",
+            "swagger-ui",
+            "v3",
+            "error",
+            "favicon",
+            "robots",
+            "assets"
+    );
 
     private final ShortUrlRepository shortUrlRepository;
     private final Clock clock;
@@ -153,6 +177,11 @@ public class ShortUrlService {
         boolean isCustom = request.customCode() != null && !request.customCode().isBlank();
         String customCode = isCustom ? request.customCode().trim() : null;
 
+        if (isCustom && isReservedShortCode(customCode)) {
+            logger.warn("Rejecting short URL creation: custom code '{}' is reserved", customCode);
+            throw new IllegalArgumentException("Short code '" + customCode + "' is reserved and cannot be used");
+        }
+
         // Fast-path pre-check for custom short code
         if (isCustom && shortUrlRepository.existsByShortCode(customCode)) {
             logger.warn("Custom short code '{}' is already in use", customCode);
@@ -168,8 +197,8 @@ public class ShortUrlService {
                 shortCode = customCode;
             } else {
                 shortCode = shortCodeGenerator.generate();
-                if (shortUrlRepository.existsByShortCode(shortCode)) {
-                    logger.warn("Generated short code '{}' collided on attempt {}, regenerating", shortCode, attempt);
+                if (isReservedShortCode(shortCode) || shortUrlRepository.existsByShortCode(shortCode)) {
+                    logger.warn("Generated short code '{}' collided or is reserved on attempt {}, regenerating", shortCode, attempt);
                     if (attempt == maxAttempts) {
                         throw new ShortCodeConflictException("Unable to allocate unique short code after " + maxAttempts + " attempts");
                     }
@@ -405,6 +434,10 @@ public class ShortUrlService {
                 currentUser.getId(), shortUrl.getShortCode(),
                 shortUrl.getUser() != null ? shortUrl.getUser().getId() : "null");
         throw new AccessDeniedException("Access is denied");
+    }
+
+    private static boolean isReservedShortCode(String shortCode) {
+        return shortCode != null && RESERVED_SHORT_CODES.contains(shortCode.toLowerCase(Locale.ROOT));
     }
 
     private ShortUrl findByCode(String shortCode) {

@@ -27,6 +27,9 @@ public final class PaginationUtils {
                 }
             }
         }
+        if (sanitizedSort.getOrderFor("id") == null) {
+            sanitizedSort = sanitizedSort.and(Sort.by(Sort.Direction.DESC, "id"));
+        }
         return PageRequest.of(page, size, sanitizedSort);
     }
 }

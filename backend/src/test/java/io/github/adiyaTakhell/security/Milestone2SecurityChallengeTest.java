@@ -298,6 +298,14 @@ class Milestone2SecurityChallengeTest extends BaseSecurityE2ETest {
             assertThat(loginStatus)
                     .as("Login with password > 72 bytes must be rejected with 400 Bad Request")
                     .isEqualTo(400);
+
+            String multiByteOver72Bytes = "\uD83D\uDE80".repeat(19);
+            performRegister("over72.utf8@example.com", multiByteOver72Bytes)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.validationErrors.password").exists());
+            performLogin("over72.login.target@example.com", multiByteOver72Bytes)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.validationErrors.password").exists());
         }
 
         @Test

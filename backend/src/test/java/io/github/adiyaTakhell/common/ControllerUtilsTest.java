@@ -61,11 +61,20 @@ class ControllerUtilsTest {
         assertThat(sanitized.getPageSize()).isEqualTo(100);
         assertThat(sanitized.getSort().getOrderFor("createdAt")).isNotNull();
         assertThat(sanitized.getSort().getOrderFor("createdAt").getDirection()).isEqualTo(Sort.Direction.DESC);
+        assertThat(sanitized.getSort().getOrderFor("id")).isNotNull();
+        assertThat(sanitized.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.DESC);
 
         Pageable valid = PageRequest.of(2, 25, Sort.by(Sort.Direction.ASC, "clickCount"));
         Pageable sanitizedValid = PaginationUtils.sanitizePageable(valid, allowed, "createdAt");
         assertThat(sanitizedValid.getPageNumber()).isEqualTo(2);
         assertThat(sanitizedValid.getPageSize()).isEqualTo(25);
         assertThat(sanitizedValid.getSort().getOrderFor("clickCount").getDirection()).isEqualTo(Sort.Direction.ASC);
+        assertThat(sanitizedValid.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.DESC);
+
+        Set<String> allowedWithId = Set.of("id", "createdAt");
+        Pageable idSort = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
+        Pageable sanitizedId = PaginationUtils.sanitizePageable(idSort, allowedWithId, "createdAt");
+        assertThat(sanitizedId.getSort().stream().toList()).hasSize(1);
+        assertThat(sanitizedId.getSort().getOrderFor("id").getDirection()).isEqualTo(Sort.Direction.ASC);
     }
 }

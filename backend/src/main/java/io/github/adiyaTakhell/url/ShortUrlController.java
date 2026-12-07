@@ -47,7 +47,7 @@ public class ShortUrlController {
     public ResponseEntity<ShortUrlResponse> createPublicShortUrl(
             @Valid @RequestBody CreateShortUrlRequest request) {
         ShortUrlResponse response = shortUrlService.createShortUrl(request);
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{shortCode}").buildAndExpand(response.shortCode()).toUri();
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath().path("/{shortCode}").buildAndExpand(response.shortCode()).toUri();
         return ResponseEntity.created(location).body(response);
     }
 

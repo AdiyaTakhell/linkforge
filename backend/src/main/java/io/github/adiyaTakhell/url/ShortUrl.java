@@ -18,7 +18,6 @@ import org.springframework.data.domain.Persistable;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicLong;
 
 @Entity
 @Table(
@@ -221,10 +220,6 @@ public class ShortUrl implements Persistable<Long> {
         }
         this.clickCount++;
         return this.clickCount;
-    }
-
-    public AtomicLong toAtomicCounter() {
-        return new AtomicLong(getClickCount());
     }
 
     public boolean isExpired(Instant now) {

@@ -29,17 +29,19 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     @Query(
             value = """
-                    SELECT u.id AS id,
-                           u.email AS email,
-                           u.role AS role,
-                           u.created_at AS createdAt,
-                           COUNT(s.id) AS totalLinks,
-                           COALESCE(SUM(s.click_count), 0) AS totalClicks,
-                           COUNT(*) OVER() AS totalElements
-                    FROM users u
-                    LEFT JOIN short_links s ON s.user_id = u.id
-                    WHERE LOWER(u.email) LIKE :pattern ESCAPE '!'
-                    GROUP BY u.id, u.email, u.role, u.created_at
+                    SELECT * FROM (
+                        SELECT u.id AS id,
+                               u.email AS email,
+                               u.role AS role,
+                               u.created_at AS createdAt,
+                               COUNT(s.id) AS totalLinks,
+                               COALESCE(SUM(s.click_count), 0) AS totalClicks,
+                               COUNT(*) OVER() AS totalElements
+                        FROM users u
+                        LEFT JOIN short_links s ON s.user_id = u.id
+                        WHERE LOWER(u.email) LIKE :pattern ESCAPE '!'
+                        GROUP BY u.id, u.email, u.role, u.created_at
+                    ) user_summary
                     """,
             nativeQuery = true
     )
