@@ -32,7 +32,9 @@ build/
 
 ### VS Code ###
 .vscode/
-.agents
+
+### AI / Agent Workspace ###
+.agents/
 
 ### Frontend ###
 node_modules/

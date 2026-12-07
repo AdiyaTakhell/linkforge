@@ -1,6 +1,6 @@
 # LinkForge
 
-URL shortening and click analytics backend built with Java 25, Spring Boot, PostgreSQL, and Redis.
+Full-stack URL shortening and click analytics platform built with Java 25, Spring Boot, PostgreSQL, Redis, and a React 19 + TypeScript frontend.
 
 ## Key Features
 
@@ -23,6 +23,7 @@ URL shortening and click analytics backend built with Java 25, Spring Boot, Post
 | API Documentation | `springdoc-openapi-starter-webmvc-ui` | 3.2.0 |
 | Testing | JUnit 5, Spring MockMvc, H2, Testcontainers | Testcontainers 1.20.6 |
 | Container & CI/CD | Multi-stage Docker (`Dockerfile`), GitHub Actions, GHCR, Trivy, Syft SBOM | Automated via `.github/workflows/` |
+| Frontend | React, TypeScript, Vite, React Router, Vitest | React 19.1, Vite 6.3, Vitest 3.2 |
 
 ## Project Architecture
 
@@ -51,6 +52,7 @@ Latency-sensitive redirects read from Redis outside any database transaction and
 │       ├── codeql.yml                  # CodeQL Java security scanning
 │       ├── dependency-review.yml       # PR dependency vulnerability gate
 │       ├── docker-ghcr.yml             # Container build, Trivy scan, SBOM, GHCR push
+│       ├── frontend-ci.yml             # Frontend typecheck, Vitest tests, and Vite build
 │       └── workflow-lint.yml           # actionlint, 40-char SHA check, zizmor audit
 ├── backend/
 │   ├── .mvn/
@@ -80,7 +82,16 @@ Latency-sensitive redirects read from Redis outside any database transaction and
 │   ├── mvnw
 │   ├── mvnw.cmd
 │   └── pom.xml
-├── frontend/                           # Reserved for frontend app
+├── frontend/                           # React 19 + TypeScript SPA (landing, auth, client & admin dashboards)
+│   ├── src/
+│   │   ├── api/                        # Fetch client, ProblemDetail error mapping, API wrappers
+│   │   ├── auth/                       # AuthContext, session persistence, form validation
+│   │   ├── components/                 # AppShell, RouteGuards, pagination, formatting helpers
+│   │   └── pages/                      # Landing, Login, Register, Client & Admin dashboards
+│   ├── .env.example
+│   ├── .nvmrc
+│   ├── package.json
+│   └── vite.config.ts
 └── docker-compose.yml                  # Local PostgreSQL 18 and Redis 7 containers
 ```
 
@@ -89,6 +100,7 @@ Latency-sensitive redirects read from Redis outside any database transaction and
 ### Prerequisites
 
 - Java 25 LTS
+- Node.js `>=20.19.0` (`.nvmrc` targets `24`) and `pnpm >=10.0.0` (for the frontend)
 - Docker (to run local PostgreSQL/Redis via `docker-compose.yml` or test the container image)
 
 ### 1. Start Backing Services
@@ -107,13 +119,14 @@ Shared defaults live in [application.properties](backend/src/main/resources/appl
 | Variable | Required (`local`) | Required (`prod`) | Default / Example |
 |---|---|---|---|
 | `SPRING_PROFILES_ACTIVE` | `local` | `prod` | `local` |
-| `DB_URL` | Optional | Yes | `jdbc:postgresql://localhost:5432/mydb` |
-| `DB_USERNAME` | Yes | Yes | `myuser` |
-| `DB_PASSWORD` | Yes | Yes | `example` |
-| `REDIS_HOST` | Optional | Yes | `localhost` |
-| `REDIS_PORT` | Optional (`6379`) | Optional (`6379`) | `6379` |
-| `REDIS_PASSWORD` | Yes | Yes | `redisexample` |
-| `REDIS_SSL_ENABLED` | Optional (`false`) | Optional (`true`) | `false` locally, `true` for Upstash |
+| `DB_URL` (or `DATABASE_URL`) | Optional | Yes | `jdbc:postgresql://localhost:5432/mydb` (`local`) / Neon `postgresql://...` (`prod`) |
+| `DB_USERNAME` | Yes | Optional | `myuser` (`local`; parsed from `DB_URL` in `prod` if omitted) |
+| `DB_PASSWORD` | Yes | Optional | `example` (`local`; parsed from `DB_URL` in `prod` if omitted) |
+| `REDIS_URL` | No | Yes | `rediss://default:<password>@<endpoint>.upstash.io:6379` (`prod`) |
+| `REDIS_HOST` | Optional | No | `localhost` (`local`) |
+| `REDIS_PORT` | Optional (`6379`) | No | `6379` (`local`) |
+| `REDIS_PASSWORD` | Yes | No | `redisexample` (`local`) |
+| `REDIS_SSL_ENABLED` | Optional (`false`) | Optional | `false` (`local`; auto-enabled from `rediss://` in `prod`) |
 | `JWT_SECRET` | Yes | Yes | Random 256-bit+ (32+ char) secret |
 | `CORS_ALLOWED_ORIGINS` | Optional | Recommended | Comma-separated origins |
 | `RATE_LIMIT_TRUST_PROXY_HEADERS` | Optional (`false`) | `true` behind proxy | Set `true` behind Render/reverse proxies |
@@ -127,7 +140,19 @@ cd backend
 
 The API listens on `http://localhost:8080`. Swagger UI is enabled in the `local` profile at `http://localhost:8080/swagger-ui.html` and disabled by default in `prod`.
 
-### 4. Run in Docker (Local Check)
+### 4. Run the Frontend Locally
+
+Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env` if you want to override `VITE_API_BASE_URL` or `VITE_DEV_PROXY_TARGET`. By default, Vite proxies `/api` and `/actuator` requests to `http://localhost:8080`:
+
+```powershell
+cd frontend
+pnpm install
+pnpm dev
+```
+
+The frontend dev server listens on `http://localhost:5173`. For production SPA builds hosted on a separate origin from the backend, set `VITE_API_BASE_URL` (no trailing slash) so API requests and copied short links target your deployed backend.
+
+### 5. Run in Docker (Local Check)
 
 Because `localhost` inside an application container refers to the container itself, point `DB_URL` and `REDIS_HOST` to `host.docker.internal` on Docker Desktop:
 
@@ -144,10 +169,10 @@ docker run --rm -p 8080:8080 `
   linkforge:local
 ```
 
-### 5. Production Deployment Notes (Render / GHCR + Neon + Upstash)
+### 6. Production Deployment Notes (Render / GHCR + Neon + Upstash)
 
 - After [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) passes on `main`, the image is published to `ghcr.io/<owner>/<repo>:latest`.
-- On Render, either deploy `ghcr.io/<owner>/<repo>:latest` or connect this repository with **Root Directory** set to `backend` (Docker runtime). Set Health Check Path to `/actuator/health/readiness`, `SPRING_PROFILES_ACTIVE=prod`, `PORT=8080` (matching `EXPOSE 8080` and `SERVER_PORT`), `RATE_LIMIT_TRUST_PROXY_HEADERS=true`, and provide Neon PostgreSQL (`?sslmode=require`), Upstash Redis, and `JWT_SECRET` environment variables.
+- On Render, either deploy `ghcr.io/<owner>/<repo>:latest` or connect this repository with **Root Directory** set to `backend` (Docker runtime). Set Health Check Path to `/actuator/health/readiness`, `SPRING_PROFILES_ACTIVE=prod`, `RATE_LIMIT_TRUST_PROXY_HEADERS=true`, `CORS_ALLOWED_ORIGINS`, `JWT_SECRET`, Neon `DB_URL` (or `DATABASE_URL`), and Upstash `REDIS_URL` (`rediss://...`).
 
 ## API Endpoints
 
@@ -159,6 +184,7 @@ docker run --rm -p 8080:8080 `
 | `GET` | `/{shortCode}` | Redirect to the original URL (HTTP 302) |
 | `POST` | `/api/v1/auth/register` | Register a new client account |
 | `POST` | `/api/v1/auth/login` | Authenticate and receive a JWT |
+| `GET` | `/api/v1/auth/me` | Verify current JWT and return active email and role |
 
 ### Client Endpoints (`ROLE_CLIENT` or `ROLE_ADMIN`)
 
@@ -229,19 +255,30 @@ Flyway executes versioned SQL scripts under `backend/src/main/resources/db/migra
 ## Development Workflow & Coding Standards
 
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) on `main` (`feat`, `fix`, `docs`, `refactor`, `ci`, `chore`).
-- Pull requests and pushes to `main` run [ci.yml](.github/workflows/ci.yml) (`./mvnw -B clean verify` in `backend`), [codeql.yml](.github/workflows/codeql.yml), [dependency-review.yml](.github/workflows/dependency-review.yml), [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) (Trivy CVE gate + CycloneDX SBOM), and [workflow-lint.yml](.github/workflows/workflow-lint.yml) (`actionlint`, 40-char SHA pinning check, `zizmor`).
+- Pull requests and pushes to `main` run [ci.yml](.github/workflows/ci.yml) (`./mvnw -B clean verify` in `backend`), [frontend-ci.yml](.github/workflows/frontend-ci.yml) (`pnpm typecheck`, `pnpm test`, `pnpm build` in `frontend`), [codeql.yml](.github/workflows/codeql.yml), [dependency-review.yml](.github/workflows/dependency-review.yml), [docker-ghcr.yml](.github/workflows/docker-ghcr.yml) (Trivy CVE gate + CycloneDX SBOM), and [workflow-lint.yml](.github/workflows/workflow-lint.yml) (`actionlint`, 40-char SHA pinning check, `zizmor`).
 - Keep credentials out of Git (`.env` is gitignored; `JWT_SECRET` and connection credentials are injected at runtime).
 - Keep `spring.jpa.hibernate.ddl-auto=validate` and `spring.jpa.open-in-view=false`; schema changes belong in Flyway migrations.
 - Keep comments restricted to non-obvious constraints, security guarantees, concurrency rules, and protocol behavior.
 
 ## Testing
 
+Backend:
+
 ```powershell
 cd backend
 .\mvnw test
 ```
 
-The test suite runs against isolated test configuration ([backend/src/test/resources/application.properties](backend/src/test/resources/application.properties)) covering unit tests, MockMvc authentication/authorization policies, Redis integration, concurrent click flushing, and query statement-budget checks.
+The backend test suite runs against isolated test configuration ([backend/src/test/resources/application.properties](backend/src/test/resources/application.properties)) covering unit tests, MockMvc authentication/authorization policies, Redis integration, concurrent click flushing, and query statement-budget checks.
+
+Frontend:
+
+```powershell
+cd frontend
+pnpm run typecheck
+pnpm test
+pnpm build
+```
 
 ## Contributing
 
